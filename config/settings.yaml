@@ -40,7 +40,7 @@ products:
     timeout_seconds: 60
     output_subdir: manifest
   truecolor:
-    enabled: false
+    enabled: true
     plugin: truecolor_native
     timeout_seconds: 1800
     output_subdir: truecolor

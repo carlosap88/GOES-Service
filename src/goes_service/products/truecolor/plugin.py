@@ -64,18 +64,22 @@ class TrueColorProduct(BaseProduct):
         for region_name, region in regions.items():
             if not bool(region.get("enabled", True)):
                 continue
+
             slug = str(region_name).strip().lower().replace(" ", "_")
             output = output_dir / f"{scan.scan_id}_{slug}.png"
             outputs.append(output)
+
             if dry_run:
                 continue
 
             domain = [float(value) for value in region["domain"]]
             resolution = float(region.get("resolution", 0.5))
             projection = read_projection(channels[1])
+
             ch01 = remap_band(channels[1], domain, resolution, projection)
             ch02 = remap_band(channels[2], domain, resolution, projection)
             ch03 = remap_band(channels[3], domain, resolution, projection)
+
             rgb = compose_truecolor(
                 ch01,
                 ch02,
@@ -87,13 +91,18 @@ class TrueColorProduct(BaseProduct):
             )
 
             output.parent.mkdir(parents=True, exist_ok=True)
-            figure = plt.figure(figsize=tuple(config.get("figure_size", [12, 10])))
+
+            figure = plt.figure(
+                figsize=tuple(config.get("figure_size", [12, 10]))
+            )
             axis = figure.add_axes([0, 0, 1, 1])
+
             extent = [domain[0], domain[2], domain[1], domain[3]]
             axis.imshow(rgb, extent=extent, origin="upper")
             axis.set_xlim(domain[0], domain[2])
             axis.set_ylim(domain[1], domain[3])
             axis.set_axis_off()
+
             figure.savefig(
                 output,
                 dpi=int(config.get("dpi", 150)),
@@ -107,10 +116,11 @@ class TrueColorProduct(BaseProduct):
             outputs.append(latest)
 
         return ProductResult(
-            product=self.name,
+            product=str(config.get("_product_name", self.name)),
             scan_id=scan.scan_id,
             status=RunStatus.SUCCEEDED,
             outputs=tuple(outputs),
             message=f"TrueColor nativo generado para {len(outputs)} salidas",
             duration_seconds=time.monotonic() - started,
         )
+    
