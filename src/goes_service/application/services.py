@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
@@ -45,11 +44,19 @@ class ProcessingService:
         self.continue_on_error = continue_on_error
         self.max_attempts = max_attempts
 
+    def enabled_products(self) -> list[str]:
+        return [
+            name
+            for name, config in self.products.items()
+            if config.get("enabled", False)
+        ]
+
     def preview(self, scans: list[Scan], limit: int = 100) -> list[ProductResult]:
         results: list[ProductResult] = []
-        enabled = [name for name, cfg in self.products.items() if cfg.get("enabled", False)]
         for scan in scans[:limit]:
-            for product_name in enabled:
+            for product_name in self.enabled_products():
+                if self.run_repo.has_succeeded(scan.scan_id, product_name):
+                    continue
                 results.append(
                     ProductResult(
                         product_name,
@@ -65,12 +72,16 @@ class ProcessingService:
         if dry_run:
             return []
 
-        results = []
+        results: list[ProductResult] = []
+        enabled = self.enabled_products()
 
-        for row in self.scan_repo.ready(limit):
-            if row["attempts"] >= self.max_attempts:
-                continue
+        rows = self.scan_repo.pending_for_products(
+            enabled,
+            max_attempts=self.max_attempts,
+            limit=limit,
+        )
 
+        for row in rows:
             scan = self.scan_repo.scan_from_row(row)
 
             self.scan_repo.set_status(
@@ -85,11 +96,10 @@ class ProcessingService:
 
             failed = False
 
-            for product_name, config in self.products.items():
-                if (
-                    not config.get("enabled", False)
-                    or self.run_repo.has_succeeded(scan.scan_id, product_name)
-                ):
+            for product_name in enabled:
+                config = self.products[product_name]
+
+                if self.run_repo.has_succeeded(scan.scan_id, product_name):
                     continue
 
                 local = dict(config)
