@@ -36,9 +36,7 @@ class TrueColorProduct(BaseProduct):
 
     @staticmethod
     def _observation_time(scan: Scan) -> datetime:
-        if scan.observed_at is not None:
-            return scan.observed_at
-        return datetime.now(timezone.utc)
+        return scan.observed_at or datetime.now(timezone.utc)
 
     def process(
         self,
@@ -91,11 +89,17 @@ class TrueColorProduct(BaseProduct):
             output.parent.mkdir(parents=True, exist_ok=True)
             figure = plt.figure(figsize=tuple(config.get("figure_size", [12, 10])))
             axis = figure.add_axes([0, 0, 1, 1])
-            axis.imshow(rgb, extent=domain, origin="upper")
+            extent = [domain[0], domain[2], domain[1], domain[3]]
+            axis.imshow(rgb, extent=extent, origin="upper")
             axis.set_xlim(domain[0], domain[2])
             axis.set_ylim(domain[1], domain[3])
             axis.set_axis_off()
-            figure.savefig(output, dpi=int(config.get("dpi", 150)), bbox_inches="tight", pad_inches=0)
+            figure.savefig(
+                output,
+                dpi=int(config.get("dpi", 150)),
+                bbox_inches="tight",
+                pad_inches=0,
+            )
             plt.close(figure)
 
             latest = output_dir / f"{slug}_latest.png"
