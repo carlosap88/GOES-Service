@@ -41,10 +41,24 @@ products:
     output_subdir: manifest
   truecolor:
     enabled: false
-    plugin: legacy_subprocess
-    command: ["python", "./migration_sources/process_G19_Truecolor_Plot_Peru.py"]
+    plugin: truecolor_native
     timeout_seconds: 1800
     output_subdir: truecolor
+    gamma: 2.0
+    contrast: 1.03
+    rayleigh_correction: true
+    minimum_solar_cosine: 0.10
+    ocean_blue: 1.06
+    ocean_green: 1.01
+    sharpen_sigma: 0.8
+    sharpen_amount: 0.08
+    dpi: 150
+    figure_size: [12, 10]
+    regions_config:
+      peru:
+        domain: [-86.0, -20.0, -62.0, 2.0]
+        resolution: 0.5
+        enabled: true
   bands:
     enabled: false
     plugin: legacy_subprocess
