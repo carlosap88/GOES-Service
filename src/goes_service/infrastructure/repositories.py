@@ -71,6 +71,7 @@ class ScanRepository:
             )
 
     def ready(self, limit: int = 100):
+        """Compatibilidad: devuelve escaneos READY o ERROR."""
         with self.db.connect() as connection:
             return connection.execute(
                 """
@@ -82,6 +83,53 @@ class ScanRepository:
                 """,
                 (limit,),
             ).fetchall()
+
+    def pending_for_products(
+        self,
+        products: list[str],
+        *,
+        max_attempts: int,
+        limit: int = 100,
+    ):
+        """Devuelve escaneos que aún tienen al menos un producto pendiente.
+
+        Incluye escaneos ``done`` cuando se habilita un producto nuevo que nunca
+        fue ejecutado para ellos. Un producto se considera completo únicamente
+        cuando existe un registro ``succeeded`` en ``product_runs``.
+        """
+        if not products:
+            return []
+
+        enabled_table = " UNION ALL ".join(
+            "SELECT ? AS product" if index == 0 else "SELECT ?"
+            for index, _ in enumerate(products)
+        )
+
+        query = f"""
+            SELECT scans.*
+            FROM scans
+            WHERE scans.status IN ('ready', 'error', 'done')
+              AND scans.attempts < ?
+              AND EXISTS (
+                  SELECT 1
+                  FROM ({enabled_table}) AS enabled_products
+                  WHERE NOT EXISTS (
+                      SELECT 1
+                      FROM product_runs
+                      WHERE product_runs.scan_id = scans.scan_id
+                        AND product_runs.product = enabled_products.product
+                        AND product_runs.status = 'succeeded'
+                  )
+              )
+            ORDER BY
+                COALESCE(scans.observed_at, scans.discovered_at),
+                scans.discovered_at
+            LIMIT ?
+        """
+
+        parameters = [max_attempts, *products, limit]
+        with self.db.connect() as connection:
+            return connection.execute(query, parameters).fetchall()
 
     @staticmethod
     def scan_from_row(row) -> Scan:
