@@ -1,0 +1,9 @@
+numpy>=1.26
+scipy>=1.12
+matplotlib>=3.8
+Pillow>=10
+netCDF4>=1.6
+cartopy>=0.22
+pyorbital>=1.8
+pyspectral>=0.13
+boto3>=1.34

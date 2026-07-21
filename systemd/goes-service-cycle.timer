@@ -1,0 +1,11 @@
+[Unit]
+Description=GOES Service cycle every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Persistent=true
+RandomizedDelaySec=20
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,3 @@
+name: truecolor
+required_bands: [1, 2, 3]
+regions: [peru]

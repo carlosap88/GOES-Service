@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from goes_service.core.time import iso_now
+from goes_service.domain.models import ProductResult, Scan, ScanStatus
+
+from .database import Database
+
+
+class ScanRepository:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def upsert(
+        self,
+        scan: Scan,
+        status: ScanStatus = ScanStatus.READY,
+    ) -> None:
+        now = iso_now()
+
+        observed_at = (
+            scan.observed_at.isoformat()
+            if scan.observed_at is not None
+            else None
+        )
+
+        metadata_json = json.dumps(
+            scan.metadata,
+            ensure_ascii=False,
+            default=str,
+        )
+
+        with self.db.connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO scans (
+                    scan_id,
+                    path,
+                    satellite,
+                    product,
+                    observed_at,
+                    metadata_json,
+                    status,
+                    discovered_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+                ON CONFLICT(scan_id) DO UPDATE SET
+                    path = excluded.path,
+                    satellite = excluded.satellite,
+                    product = excluded.product,
+                    observed_at = excluded.observed_at,
+                    metadata_json = excluded.metadata_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    scan.scan_id,
+                    str(scan.path),
+                    scan.satellite,
+                    scan.product,
+                    observed_at,
+                    metadata_json,
+                    status.value,
+                    now,
+                    now,
+                ),
+            )
+
+    def ready(self, limit: int = 100):
+        with self.db.connect() as connection:
+            return connection.execute(
+                """
+                SELECT *
+                FROM scans
+                WHERE status IN ('ready', 'error')
+                ORDER BY discovered_at
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+
+    @staticmethod
+    def scan_from_row(row) -> Scan:
+        metadata = json.loads(row["metadata_json"] or "{}")
+
+        observed_at = None
+        if row["observed_at"]:
+            try:
+                observed_at = datetime.fromisoformat(row["observed_at"])
+            except ValueError:
+                observed_at = None
+
+        return Scan(
+            scan_id=row["scan_id"],
+            path=Path(row["path"]),
+            satellite=row["satellite"],
+            product=row["product"],
+            observed_at=observed_at,
+            metadata=metadata,
+        )
+
+    def set_status(
+        self,
+        scan_id: str,
+        status: ScanStatus,
+        error: str | None = None,
+        increment: bool = False,
+    ) -> None:
+        with self.db.connect() as connection:
+            connection.execute(
+                """
+                UPDATE scans
+                SET
+                    status = ?,
+                    updated_at = ?,
+                    last_error = ?,
+                    attempts = attempts + ?
+                WHERE scan_id = ?
+                """,
+                (
+                    status.value,
+                    iso_now(),
+                    error,
+                    1 if increment else 0,
+                    scan_id,
+                ),
+            )
+
+    def counts(self) -> dict[str, int]:
+        with self.db.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT status, COUNT(*) AS n
+                FROM scans
+                GROUP BY status
+                """
+            )
+
+            return {
+                row["status"]: row["n"]
+                for row in rows
+            }
+
+
+class RunRepository:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def has_succeeded(self, scan_id: str, product: str) -> bool:
+        with self.db.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT status
+                FROM product_runs
+                WHERE scan_id = ? AND product = ?
+                """,
+                (scan_id, product),
+            ).fetchone()
+
+            return bool(row and row["status"] == "succeeded")
+
+    def save(self, result: ProductResult) -> None:
+        now = iso_now()
+
+        with self.db.connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO product_runs (
+                    scan_id,
+                    product,
+                    status,
+                    started_at,
+                    finished_at,
+                    duration_seconds,
+                    message,
+                    outputs_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+
+                ON CONFLICT(scan_id, product) DO UPDATE SET
+                    status = excluded.status,
+                    finished_at = excluded.finished_at,
+                    duration_seconds = excluded.duration_seconds,
+                    message = excluded.message,
+                    outputs_json = excluded.outputs_json
+                """,
+                (
+                    result.scan_id,
+                    result.product,
+                    result.status.value,
+                    now,
+                    now,
+                    result.duration_seconds,
+                    result.message,
+                    json.dumps(
+                        [str(path) for path in result.outputs],
+                        ensure_ascii=False,
+                    ),
+                ),
+            )

@@ -1,0 +1,18 @@
+[Unit]
+Description=GOES Service v2 processing cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ws-modelamiento
+Group=ws-modelamiento
+WorkingDirectory=/opt/goes-service/current
+ExecStart=/opt/goes-service/current/.venv/bin/goes-service --config /etc/goes-service/settings.yaml run
+TimeoutStartSec=3600
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

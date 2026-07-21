@@ -1,0 +1,65 @@
+service:
+  name: GOES Service
+  environment: development
+  timezone: UTC
+  log_level: INFO
+  lock_file: ./runtime/goes-service.lock
+  database: ./runtime/goes-service.sqlite3
+
+paths:
+  input: ./data/input
+  ready: ./runtime/incoming-ready
+  output: ./data/output
+  cache: ./data/cache
+  temp: ./data/temp
+  state: ./runtime/state
+  logs: ./logs
+  assets: ./assets
+  legacy_scripts: ./migration_sources
+
+provider:
+  type: legacy_subprocess
+  command: ["python", "./migration_sources/download_GOES.py"]
+  timeout_seconds: 1200
+  retries: 2
+  ready_glob: "*.ready"
+  scan_glob: "**/*.nc"
+  required_channels: [1, 2, 3, 4, 5, 6, 7, 9, 13, 15]
+  strict_complete: true
+
+workflow:
+  stale_processing_minutes: 90
+  max_attempts: 3
+  continue_on_product_error: true
+  marker_mode: true
+
+products:
+  manifest:
+    enabled: true
+    plugin: manifest
+    timeout_seconds: 60
+    output_subdir: manifest
+  truecolor:
+    enabled: false
+    plugin: legacy_subprocess
+    command: ["python", "./migration_sources/process_G19_Truecolor_Plot_Peru.py"]
+    timeout_seconds: 1800
+    output_subdir: truecolor
+  bands:
+    enabled: false
+    plugin: legacy_subprocess
+    command: ["python", "./migration_sources/process_G19_Bands_Plot_Peru.py"]
+    timeout_seconds: 2400
+    output_subdir: bands
+
+publishers:
+  filesystem:
+    enabled: true
+    type: filesystem
+    destination: ./data/published
+
+retention:
+  input_days: 3
+  output_days: 30
+  temp_hours: 24
+  logs_days: 30

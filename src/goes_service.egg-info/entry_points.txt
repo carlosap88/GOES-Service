@@ -1,0 +1,2 @@
+[console_scripts]
+goes-service = goes_service.cli:main

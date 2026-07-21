@@ -1,0 +1,10 @@
+flowchart TD
+T[systemd timer]-->CLI
+CLI-->O[Orchestrator]
+O-->P[Provider]
+O-->D[Discovery]
+O-->W[Workflow]
+W-->R[Product Registry]
+R-->M[Manifest]
+R-->L[Legacy adapters]
+W-->DB[(SQLite)]
