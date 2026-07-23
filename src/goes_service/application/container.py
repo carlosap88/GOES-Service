@@ -10,6 +10,11 @@ from goes_service.infrastructure.database import Database
 from goes_service.infrastructure.filesystem import ReadyScanDiscovery
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.products.registry import ProductRegistry
+from goes_service.repositories import (
+    GoogleSheetsConfig,
+    GoogleSheetsRepository,
+)
+from goes_service.services import RequestService
 from goes_service.workflow.markers import MarkerStore
 
 
@@ -21,6 +26,7 @@ class Container:
     runs: RunRepository
     discovery_service: DiscoveryService
     processing_service: ProcessingService
+    request_service: RequestService
     provider: object
 
 
@@ -37,6 +43,43 @@ def _build_provider(settings: Settings, provider_config: dict):
         f"Proveedor desconocido: {provider_type!r}. "
         "Valores permitidos: 'noop' y 'native_noaa'."
     )
+
+
+def _build_request_service(
+    settings: Settings,
+    project_root,
+) -> RequestService:
+    sheets = settings.section("google_sheets")
+
+    if not bool(sheets.get("enabled", False)):
+        raise ValueError(
+            "La sección 'google_sheets' debe existir y estar habilitada."
+        )
+
+    credentials_value = str(sheets.get("credentials_file", "")).strip()
+    if not credentials_value:
+        raise ValueError(
+            "google_sheets.credentials_file no puede estar vacío."
+        )
+
+    credentials_file = project_root / credentials_value
+
+    config = GoogleSheetsConfig(
+        spreadsheet_id=str(sheets.get("spreadsheet_id", "")).strip(),
+        credentials_file=credentials_file,
+        requests_sheet=str(
+            sheets.get("requests_sheet", "SOLICITUDES")
+        ).strip(),
+        domains_sheet=str(
+            sheets.get("domains_sheet", "DOMINIOS")
+        ).strip(),
+        products_sheet=str(
+            sheets.get("products_sheet", "CATALOGO_PRODUCTOS")
+        ).strip(),
+    )
+
+    repository = GoogleSheetsRepository(config)
+    return RequestService(repository)
 
 
 def build_container(settings: Settings) -> Container:
@@ -85,16 +128,27 @@ def build_container(settings: Settings) -> Container:
 
     markers = MarkerStore(settings.path("state"))
     registry = ProductRegistry(project_root, settings.path("output"))
+    request_service = _build_request_service(settings, project_root)
 
     workflow = settings.section("workflow")
+
     processing = ProcessingService(
-        scans,
-        runs,
-        registry,
-        settings.section("products"),
-        markers,
-        bool(workflow.get("continue_on_product_error", True)),
-        int(workflow.get("max_attempts", 3)),
+        scan_repo=scans,
+        run_repo=runs,
+        registry=registry,
+        products=settings.section("products"),
+        markers=markers,
+        request_service=request_service,
+        continue_on_error=bool(
+            workflow.get("continue_on_product_error", True)
+        ),
+        max_attempts=int(workflow.get("max_attempts", 3)),
+    )
+
+    discovery_service = DiscoveryService(
+        discovery=discovery,
+        repo=scans,
+        markers=markers,
     )
 
     return Container(
@@ -102,7 +156,8 @@ def build_container(settings: Settings) -> Container:
         db=db,
         scans=scans,
         runs=runs,
-        discovery_service=DiscoveryService(discovery, scans, markers),
+        discovery_service=discovery_service,
         processing_service=processing,
+        request_service=request_service,
         provider=provider,
     )

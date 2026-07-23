@@ -35,3 +35,7 @@ htmlcov/
 Thumbs.db
 # Datos satelitales descargados
 /data/input/G19/
+
+secrets/
+*.credentials.json
+*service-account*.json

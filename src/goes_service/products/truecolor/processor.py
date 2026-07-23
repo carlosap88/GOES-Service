@@ -80,78 +80,11 @@ def read_projection(path: Path) -> AbiProjection:
         )
 
 
-def detect_reflectance_source(
-    file_path: Path,
-) -> tuple[str, float]:
-    """
-    Detecta la variable reflectiva disponible.
-
-    Returns:
-        ("CMI", 1.0):
-            ABI-L2-CMIPF. CMI ya representa reflectancia.
-
-        ("Rad", kappa0):
-            ABI-L1b-RadF. La reflectancia se calcula como
-            Rad × kappa0.
-    """
-
-    if not file_path.is_file():
-        raise FileNotFoundError(
-            f"No existe el archivo ABI: {file_path}"
-        )
-
-    with Dataset(file_path, mode="r") as dataset:
-        variables = dataset.variables
-
-        if "CMI" in variables:
-            return "CMI", 1.0
-
-        if "Rad" in variables:
-            if "kappa0" not in variables:
-                raise ValueError(
-                    f"El archivo contiene Rad pero no kappa0: "
-                    f"{file_path}"
-                )
-
-            kappa0 = float(
-                np.asarray(
-                    variables["kappa0"][:],
-                    dtype=np.float64,
-                ).squeeze()
-            )
-
-            if not np.isfinite(kappa0) or kappa0 <= 0:
-                raise ValueError(
-                    f"kappa0 inválido ({kappa0}) en: {file_path}"
-                )
-
-            return "Rad", kappa0
-
-    raise ValueError(
-        f"El archivo no contiene CMI ni Rad: {file_path}"
-    )
-
-
-def remap_band(
-    file_path: Path,
-    domain: list[float],
-    resolution: float,
-    projection: AbiProjection,
-) -> np.ndarray:
-    """
-    Remapea una banda reflectiva ABI.
-
-    Compatible con:
-        - ABI-L2-CMIPF mediante CMI.
-        - ABI-L1b-RadF mediante Rad × kappa0.
-    """
+def _load_legacy_remap():
+    """Carga el remapeador heredado ubicado en assets/legacy/remap.py."""
 
     import sys
 
-    # ------------------------------------------------------------------
-    # Cargar automáticamente el remapeador heredado
-    # assets/legacy/remap.py
-    # ------------------------------------------------------------------
     legacy_dir = (
         Path(__file__).resolve().parents[4]
         / "assets"
@@ -175,11 +108,63 @@ def remap_band(
             f"No se pudo importar 'remap.py' desde {legacy_dir}"
         ) from exc
 
-    # ------------------------------------------------------------------
+    return remap
 
-    variable_name, scale_factor = detect_reflectance_source(
-        file_path
+
+def _read_scalar(
+    dataset: Dataset,
+    variable_name: str,
+    file_path: Path,
+) -> float:
+    """Lee y valida una variable escalar de un NetCDF ABI."""
+
+    if variable_name not in dataset.variables:
+        raise ValueError(
+            f"El archivo no contiene {variable_name}: {file_path}"
+        )
+
+    value = float(
+        np.asarray(
+            dataset.variables[variable_name][:],
+            dtype=np.float64,
+        ).squeeze()
     )
+
+    if not np.isfinite(value):
+        raise ValueError(
+            f"{variable_name} inválido ({value}) en: {file_path}"
+        )
+
+    return value
+
+
+def remap_variable(
+    file_path: Path,
+    variable_name: str,
+    domain: list[float],
+    resolution: float,
+    projection: AbiProjection,
+) -> np.ndarray:
+    """
+    Remapea cualquier variable raster ABI sin calibrarla.
+
+    Esta función contiene únicamente la parte geométrica del proceso.
+    No interpreta Rad, CMI, reflectancia ni temperatura de brillo.
+    """
+
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"No existe el archivo ABI: {file_path}"
+        )
+
+    with Dataset(file_path, mode="r") as dataset:
+        if variable_name not in dataset.variables:
+            raise ValueError(
+                f"El archivo no contiene la variable "
+                f"{variable_name!r}: {file_path}"
+            )
+
+    remap = _load_legacy_remap()
 
     grid = remap(
         str(file_path),
@@ -204,13 +189,227 @@ def remap_band(
     # El remapeador heredado utiliza -1 como valor NoData.
     nodata_mask = np.isclose(data, -1.0, atol=1e-6)
 
-    if variable_name == "Rad":
-        data *= scale_factor
-
     data[nodata_mask] = np.nan
     data[~np.isfinite(data)] = np.nan
 
     return data
+
+
+def detect_reflectance_source(
+    file_path: Path,
+) -> tuple[str, float]:
+    """
+    Detecta la fuente de reflectancia disponible.
+
+    Returns:
+        ("CMI", 1.0):
+            ABI-L2-CMIPF. CMI ya representa reflectancia.
+
+        ("Rad", kappa0):
+            ABI-L1b-RadF. La reflectancia se calcula como
+            Rad × kappa0.
+    """
+
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"No existe el archivo ABI: {file_path}"
+        )
+
+    with Dataset(file_path, mode="r") as dataset:
+        variables = dataset.variables
+
+        if "CMI" in variables:
+            return "CMI", 1.0
+
+        if "Rad" not in variables:
+            raise ValueError(
+                f"El archivo no contiene CMI ni Rad: {file_path}"
+            )
+
+        kappa0 = _read_scalar(
+            dataset,
+            "kappa0",
+            file_path,
+        )
+
+        if kappa0 <= 0:
+            raise ValueError(
+                f"kappa0 inválido ({kappa0}) en: {file_path}"
+            )
+
+        return "Rad", kappa0
+
+
+def remap_reflectance(
+    file_path: Path,
+    domain: list[float],
+    resolution: float,
+    projection: AbiProjection,
+) -> np.ndarray:
+    """
+    Remapea y calibra una banda solar ABI como reflectancia.
+
+    Compatible con:
+        - ABI-L2-CMIPF mediante CMI.
+        - ABI-L1b-RadF mediante Rad × kappa0.
+    """
+
+    variable_name, scale_factor = detect_reflectance_source(
+        file_path
+    )
+
+    data = remap_variable(
+        file_path=file_path,
+        variable_name=variable_name,
+        domain=domain,
+        resolution=resolution,
+        projection=projection,
+    )
+
+    if variable_name == "Rad":
+        data = data * np.float32(scale_factor)
+
+    data[~np.isfinite(data)] = np.nan
+    return data.astype(np.float32, copy=False)
+
+
+def _read_planck_coefficients(
+    file_path: Path,
+) -> tuple[float, float, float, float]:
+    """Lee los coeficientes Planck de una banda térmica ABI-L1b."""
+
+    with Dataset(file_path, mode="r") as dataset:
+        fk1 = _read_scalar(dataset, "planck_fk1", file_path)
+        fk2 = _read_scalar(dataset, "planck_fk2", file_path)
+        bc1 = _read_scalar(dataset, "planck_bc1", file_path)
+        bc2 = _read_scalar(dataset, "planck_bc2", file_path)
+
+    if fk1 <= 0 or fk2 <= 0 or bc2 == 0:
+        raise ValueError(
+            "Coeficientes Planck inválidos en "
+            f"{file_path}: fk1={fk1}, fk2={fk2}, "
+            f"bc1={bc1}, bc2={bc2}"
+        )
+
+    return fk1, fk2, bc1, bc2
+
+
+def radiance_to_brightness_temperature(
+    radiance: np.ndarray,
+    *,
+    fk1: float,
+    fk2: float,
+    bc1: float,
+    bc2: float,
+) -> np.ndarray:
+    """
+    Convierte radiancia ABI en temperatura de brillo Kelvin.
+
+    Fórmula oficial aplicada a los coeficientes almacenados
+    dentro del archivo ABI-L1b.
+    """
+
+    rad = np.asarray(radiance, dtype=np.float32)
+
+    valid = np.isfinite(rad) & (rad > 0)
+    temperature = np.full(
+        rad.shape,
+        np.nan,
+        dtype=np.float32,
+    )
+
+    with np.errstate(
+        divide="ignore",
+        invalid="ignore",
+        over="ignore",
+    ):
+        temperature[valid] = (
+            (
+                fk2
+                / np.log((fk1 / rad[valid]) + 1.0)
+            )
+            - bc1
+        ) / bc2
+
+    temperature[~np.isfinite(temperature)] = np.nan
+    return temperature
+
+
+def remap_brightness_temperature(
+    file_path: Path,
+    domain: list[float],
+    resolution: float,
+    projection: AbiProjection,
+) -> np.ndarray:
+    """
+    Remapea una banda térmica ABI y devuelve temperatura de brillo Kelvin.
+
+    Compatible con:
+        - ABI-L2-CMIPF: CMI ya contiene temperatura de brillo.
+        - ABI-L1b-RadF: Rad se convierte mediante los coeficientes Planck.
+    """
+
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"No existe el archivo ABI: {file_path}"
+        )
+
+    with Dataset(file_path, mode="r") as dataset:
+        variables = dataset.variables
+
+        if "CMI" in variables:
+            variable_name = "CMI"
+            coefficients = None
+        elif "Rad" in variables:
+            variable_name = "Rad"
+            coefficients = _read_planck_coefficients(file_path)
+        else:
+            raise ValueError(
+                f"El archivo no contiene CMI ni Rad: {file_path}"
+            )
+
+    data = remap_variable(
+        file_path=file_path,
+        variable_name=variable_name,
+        domain=domain,
+        resolution=resolution,
+        projection=projection,
+    )
+
+    if variable_name == "CMI":
+        return data.astype(np.float32, copy=False)
+
+    assert coefficients is not None
+    fk1, fk2, bc1, bc2 = coefficients
+
+    return radiance_to_brightness_temperature(
+        data,
+        fk1=fk1,
+        fk2=fk2,
+        bc1=bc1,
+        bc2=bc2,
+    )
+
+
+def remap_band(
+    file_path: Path,
+    domain: list[float],
+    resolution: float,
+    projection: AbiProjection,
+) -> np.ndarray:
+    """
+    Alias retrocompatible para bandas reflectivas.
+
+    TrueColor puede continuar usando remap_band() sin cambios.
+    Los canales térmicos deben usar remap_brightness_temperature().
+    """
+
+    return remap_reflectance(
+        file_path=file_path,
+        domain=domain,
+        resolution=resolution,
+        projection=projection,
+    )
 
 
 def compose_truecolor(

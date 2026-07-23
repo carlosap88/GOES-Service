@@ -7,21 +7,25 @@ from .manifest import ManifestProduct
 
 
 class ProductRegistry:
-    """Registro de productos nativos.
+    """Registro de productos nativos del servicio GOES.
 
-    Los procesadores TrueColor y Bands se importan de forma diferida para que
-    comandos como doctor, config y manifest no requieran dependencias
+    Los productos científicos se importan de forma diferida para evitar que
+    comandos como doctor, config y manifest requieran cargar dependencias
     científicas opcionales durante el arranque.
     """
 
-    def __init__(self, project_root: Path, output_root: Path):
-        self.project_root = project_root
-        self.output_root = output_root
+    def __init__(
+        self,
+        project_root: Path,
+        output_root: Path,
+    ) -> None:
+        self.project_root = Path(project_root)
+        self.output_root = Path(output_root)
 
         self.factories: dict[str, Callable[[], object]] = {
-            "manifest": lambda: ManifestProduct(output_root),
+            "manifest": lambda: ManifestProduct(self.output_root),
             "truecolor": self._build_truecolor,
-            "bands": self._build_bands,
+            "single_channel": self._build_single_channel,
         }
 
     def _build_truecolor(self):
@@ -32,21 +36,24 @@ class ProductRegistry:
             output_root=self.output_root,
         )
 
-    def _build_bands(self):
-        from .bands.product import BandsProduct
+    def _build_single_channel(self):
+        from .single_channel.product import SingleChannelProduct
 
-        return BandsProduct(
+        return SingleChannelProduct(
             project_root=self.project_root,
             output_root=self.output_root,
         )
 
     def create(self, name: str):
+        normalized = str(name).strip().lower()
+
         try:
-            factory = self.factories[name]
+            factory = self.factories[normalized]
         except KeyError as exc:
             available = ", ".join(self.names())
             raise KeyError(
-                f"Plugin desconocido: {name!r}. Disponibles: {available}"
+                f"Plugin desconocido: {name!r}. "
+                f"Disponibles: {available}"
             ) from exc
 
         return factory()

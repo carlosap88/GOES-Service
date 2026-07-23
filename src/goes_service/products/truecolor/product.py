@@ -43,20 +43,68 @@ def _files_by_channel(scan: Scan) -> dict[int, Path]:
 
 
 def _domain(config: Mapping[str, Any]) -> list[float]:
-    value = config.get("domain", [-82.0, -20.0, -68.0, 1.0])
+    """
+    Obtiene el dominio geográfico del producto.
+
+    Formato interno:
+        [oeste, sur, este, norte]
+
+    Admite:
+    - Google Sheets/AppSheet: left, bottom, right, top
+    - Configuración histórica: west, south, east, north
+    - Lista directa: [west, south, east, north]
+    """
+
+    value = config.get("domain")
+
+    if value is None:
+        raise ValueError(
+            "TrueColor requiere un dominio operacional."
+        )
+
     if isinstance(value, Mapping):
-        value = [
-            value.get("west", -82.0),
-            value.get("south", -20.0),
-            value.get("east", -68.0),
-            value.get("north", 1.0),
-        ]
+        west = value.get("left", value.get("west"))
+        south = value.get("bottom", value.get("south"))
+        east = value.get("right", value.get("east"))
+        north = value.get("top", value.get("north"))
+
+        values = [west, south, east, north]
+
+        if any(item is None for item in values):
+            raise ValueError(
+                "El dominio debe contener left, bottom, right y top."
+            )
+
+        value = values
+
     if not isinstance(value, (list, tuple)) or len(value) != 4:
         raise ValueError(
-            "products.truecolor.domain debe tener "
+            "El dominio TrueColor debe tener el formato "
             "[oeste, sur, este, norte]."
         )
-    return [float(item) for item in value]
+
+    domain = [float(item) for item in value]
+    west, south, east, north = domain
+
+    if not -180.0 <= west <= 180.0:
+        raise ValueError("left/west debe estar entre -180 y 180.")
+
+    if not -180.0 <= east <= 180.0:
+        raise ValueError("right/east debe estar entre -180 y 180.")
+
+    if not -90.0 <= south <= 90.0:
+        raise ValueError("bottom/south debe estar entre -90 y 90.")
+
+    if not -90.0 <= north <= 90.0:
+        raise ValueError("top/north debe estar entre -90 y 90.")
+
+    if west >= east:
+        raise ValueError("left/west debe ser menor que right/east.")
+
+    if south >= north:
+        raise ValueError("bottom/south debe ser menor que top/north.")
+
+    return domain
 
 
 def _save_rgb(path: Path, rgb: np.ndarray) -> None:

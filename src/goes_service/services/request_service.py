@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+"""
+Servicio de solicitudes operacionales para GOES-Service.
+
+Obtiene las solicitudes desde el repositorio, filtra únicamente
+las correspondientes a GOES y las ordena por prioridad.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+
+class RequestRepository(Protocol):
+    """Contrato mínimo requerido por RequestService."""
+
+    def get_active_requests(self) -> list[dict[str, Any]]:
+        """Devuelve solicitudes activas enriquecidas."""
+
+
+class RequestService:
+    """Gestiona las solicitudes operacionales de GOES-Service."""
+
+    _PRIORITY_ORDER = {
+        "URGENTE": 0,
+        "ALTA": 1,
+        "NORMAL": 2,
+        "BAJA": 3,
+    }
+
+    def __init__(
+        self,
+        repository: RequestRepository,
+        *,
+        source: str = "GOES",
+    ) -> None:
+        self._repository = repository
+        self._source = source.strip().upper()
+
+        if not self._source:
+            raise ValueError("source no puede estar vacío")
+
+    def get_active_requests(self) -> list[dict[str, Any]]:
+        """
+        Devuelve solicitudes activas pertenecientes a GOES-Service.
+
+        Las solicitudes se ordenan por prioridad.
+        """
+
+        requests = self._repository.get_active_requests()
+
+        goes_requests = [
+            request
+            for request in requests
+            if self._normalize(request.get("source")) == self._source
+        ]
+
+        return sorted(
+            goes_requests,
+            key=self._priority_key,
+        )
+
+    def get_active_domains(self) -> list[dict[str, Any]]:
+        """
+        Devuelve los dominios utilizados por solicitudes GOES activas.
+
+        No devuelve dominios duplicados.
+        """
+
+        domains_by_id: dict[str, dict[str, Any]] = {}
+
+        for request in self.get_active_requests():
+            domain = request.get("domain")
+
+            if not isinstance(domain, dict):
+                continue
+
+            domain_id = self._normalize(domain.get("id"))
+
+            if not domain_id:
+                continue
+
+            domains_by_id[domain_id] = domain
+
+        return list(domains_by_id.values())
+
+    @classmethod
+    def _priority_key(
+        cls,
+        request: dict[str, Any],
+    ) -> tuple[int, str]:
+        priority = cls._normalize(request.get("priority"))
+
+        return (
+            cls._PRIORITY_ORDER.get(priority, 99),
+            cls._normalize(request.get("request_id")),
+        )
+
+    @staticmethod
+    def _normalize(value: Any) -> str:
+        if value is None:
+            return ""
+
+        return str(value).strip().upper()

@@ -100,6 +100,16 @@ products:
     plugin: manifest
     timeout_seconds: 60
     output_subdir: manifest
+    
+  single_channel:
+    enabled: true
+    plugin: single_channel
+    timeout_seconds: 1800
+    output_subdir: single_channel
+
+    band13_warm_limit_k: 330.0
+    band13_cold_start_k: 240.0
+    band13_overshoot_limit_k: 190.0
 
   truecolor:
     enabled: true
@@ -149,3 +159,16 @@ retention:
   output_days: 30
   temp_hours: 24
   logs_days: 30
+
+# =============================================================================
+# Google Sheets
+# =============================================================================
+
+google_sheets:
+  enabled: true
+  spreadsheet_id: "1lL2_PKroMMZPmaTutLE5sIu85UfKMnvOo_9MpiXVi6s"
+  credentials_file: "secrets/gestion-de-datos-467614-650ed9dc9f9e.json"
+
+  requests_sheet: "SOLICITUDES"
+  domains_sheet: "DOMINIOS"
+  products_sheet: "CATALOGO_PRODUCTOS"
