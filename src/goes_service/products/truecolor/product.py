@@ -88,19 +88,14 @@ def _domain(config: Mapping[str, Any]) -> list[float]:
 
     if not -180.0 <= west <= 180.0:
         raise ValueError("left/west debe estar entre -180 y 180.")
-
     if not -180.0 <= east <= 180.0:
         raise ValueError("right/east debe estar entre -180 y 180.")
-
     if not -90.0 <= south <= 90.0:
         raise ValueError("bottom/south debe estar entre -90 y 90.")
-
     if not -90.0 <= north <= 90.0:
         raise ValueError("top/north debe estar entre -90 y 90.")
-
     if west >= east:
         raise ValueError("left/west debe ser menor que right/east.")
-
     if south >= north:
         raise ValueError("bottom/south debe ser menor que top/north.")
 
@@ -122,7 +117,6 @@ def _save_rgb(path: Path, rgb: np.ndarray) -> None:
         np.rint(data * 255.0).astype(np.uint8),
         mode="RGB",
     )
-
     temporary = path.with_suffix(path.suffix + ".part")
     image.save(temporary, format="PNG", optimize=True)
     temporary.replace(path)
@@ -149,6 +143,7 @@ class TrueColorProduct(BaseProduct):
         dry_run: bool = False,
     ) -> ProductResult:
         started = time.monotonic()
+        result_name = str(config.get("_product_name", self.name))
         files = _files_by_channel(scan)
         missing = [channel for channel in (1, 2, 3) if channel not in files]
 
@@ -165,7 +160,7 @@ class TrueColorProduct(BaseProduct):
 
         if dry_run:
             return ProductResult(
-                self.name,
+                result_name,
                 scan.scan_id,
                 RunStatus.SKIPPED,
                 (output,),
@@ -202,7 +197,7 @@ class TrueColorProduct(BaseProduct):
         _save_rgb(output, rgb)
 
         return ProductResult(
-            self.name,
+            result_name,
             scan.scan_id,
             RunStatus.SUCCEEDED,
             (output,),
