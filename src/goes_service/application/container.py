@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from goes_service.adapters.providers.noop import NoopProvider
 from goes_service.application.download_factory import build_native_download_provider
@@ -30,6 +31,36 @@ class Container:
     provider: object
 
 
+class _SettingsRequestRepository:
+    """Fallback local para ejecución sin conexión a Google Sheets.
+
+    Conserva los productos técnicos que no dependen de una solicitud
+    operacional externa. Actualmente se utiliza para el manifiesto, lo que
+    permite ejecutar doctor, dry-run, pruebas e inicialización sin credenciales.
+    """
+
+    def __init__(self, products: dict[str, Any]) -> None:
+        self._products = products
+
+    def get_active_requests(self) -> list[dict[str, Any]]:
+        manifest = self._products.get("manifest", {})
+
+        if not isinstance(manifest, dict) or not bool(
+            manifest.get("enabled", False)
+        ):
+            return []
+
+        return [
+            {
+                "request_id": "LOCAL_MANIFEST",
+                "source": "GOES",
+                "priority": "NORMAL",
+                "product": {"id": "GOES_MANIFEST"},
+                "domain": {"id": "local"},
+            }
+        ]
+
+
 def _build_provider(settings: Settings, provider_config: dict):
     provider_type = str(provider_config.get("type", "noop")).strip().lower()
 
@@ -52,9 +83,10 @@ def _build_request_service(
     sheets = settings.section("google_sheets")
 
     if not bool(sheets.get("enabled", False)):
-        raise ValueError(
-            "La sección 'google_sheets' debe existir y estar habilitada."
+        repository = _SettingsRequestRepository(
+            settings.section("products")
         )
+        return RequestService(repository)
 
     credentials_value = str(sheets.get("credentials_file", "")).strip()
     if not credentials_value:
