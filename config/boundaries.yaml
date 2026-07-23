@@ -1,0 +1,52 @@
+boundaries:
+  enabled: true
+  level: automatic
+
+  # Carpeta raíz de límites geográficos.
+  root: assets/boundaries
+
+  # Subcarpeta nacional usada para departamentos, provincias y distritos.
+  country_id: peru
+
+  # Selección automática según la extensión máxima del dominio:
+  #   > 40°  : costa + países
+  #   > 15°  : costa + países + departamentos/estados
+  #   > 5°   : países + departamentos/estados + provincias
+  #   <= 5°  : departamentos/estados + provincias + distritos
+
+  paths:
+    # Estas capas son opcionales y pueden ubicarse directamente en
+    # assets/boundaries/coastline y assets/boundaries/country.
+    coastline: assets/boundaries/coastline
+    country: assets/boundaries/country
+
+    # Shapefiles peruanos organizados por nivel administrativo.
+    state: assets/boundaries/peru/state/boundaries.shp
+    province: assets/boundaries/peru/province/boundaries.shp
+    district: assets/boundaries/peru/district/boundaries.shp
+
+  styles:
+    coastline:
+      edgecolor: white
+      linewidth: 1.1
+      linestyle: solid
+
+    country:
+      edgecolor: white
+      linewidth: 0.9
+      linestyle: solid
+
+    state:
+      edgecolor: white
+      linewidth: 0.65
+      linestyle: solid
+
+    province:
+      edgecolor: white
+      linewidth: 0.4
+      linestyle: solid
+
+    district:
+      edgecolor: white
+      linewidth: 0.25
+      linestyle: dotted
