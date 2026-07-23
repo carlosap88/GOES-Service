@@ -11,6 +11,7 @@ from PIL import Image
 
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
+from goes_service.products.common.boundaries import apply_boundaries
 
 from .processor import compose_truecolor, read_projection, remap_band
 
@@ -119,18 +120,8 @@ def _domain(config: Mapping[str, Any]) -> list[float]:
     return domain
 
 
-def _save_rgb(path: Path, rgb: np.ndarray) -> None:
+def _atomic_save(path: Path, image: Image.Image) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = np.asarray(rgb, dtype=np.float32)
-    if data.ndim != 3 or data.shape[2] != 3:
-        raise ValueError(f"TrueColor produjo una matriz inválida: {data.shape}")
-
-    data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=0.0)
-    data = np.clip(data, 0.0, 1.0)
-    image = Image.fromarray(
-        np.rint(data * 255.0).astype(np.uint8),
-        mode="RGB",
-    )
     temporary = path.with_suffix(path.suffix + ".part")
     image.save(temporary, format="PNG", optimize=True)
     temporary.replace(path)
@@ -216,7 +207,15 @@ class TrueColorProduct(BaseProduct):
             projection=projection,
             config=config,
         )
-        _save_rgb(output, rgb)
+        data = np.asarray(rgb, dtype=np.float32)
+        if data.ndim != 3 or data.shape[2] != 3:
+            raise ValueError(f"TrueColor produjo una matriz inválida: {data.shape}")
+        data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=0.0)
+        pixels = np.rint(np.clip(data, 0.0, 1.0) * 255.0).astype(np.uint8)
+        image = Image.fromarray(pixels, mode="RGB")
+        image = apply_boundaries(image, domain, self.project_root, config)
+
+        _atomic_save(output, image)
         _atomic_copy(output, latest)
 
         return ProductResult(
