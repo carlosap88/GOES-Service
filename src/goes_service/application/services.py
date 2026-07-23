@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -26,6 +25,10 @@ log = logging.getLogger(__name__)
 
 
 _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
+    "GOES_MANIFEST": {
+        "product_name": "manifest",
+        "plugin_name": "manifest",
+    },
     "GOES_TRUECOLOR": {
         "product_name": "truecolor",
         "plugin_name": "truecolor",
@@ -100,8 +103,7 @@ class ProcessingService:
         cls,
         request: dict[str, Any],
     ) -> dict[str, Any]:
-        """Traduce el producto de Google Sheets al producto interno."""
-
+        """Traduce el producto externo al producto interno."""
         external_id = cls._external_product_id(request)
 
         if is_single_channel_product(external_id):
@@ -309,6 +311,7 @@ class ProcessingService:
                     "request_id",
                     "",
                 )
+                local["_domain"] = domain
                 local["domain"] = domain
 
                 resolution = domain.get("resolution")
@@ -381,4 +384,3 @@ class ProcessingService:
                 )
 
         return results
-
