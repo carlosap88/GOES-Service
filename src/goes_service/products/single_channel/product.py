@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any, Mapping
@@ -152,6 +153,14 @@ def _atomic_save(path: Path, image: Image.Image) -> None:
     temporary.replace(path)
 
 
+def _atomic_copy(source: Path, destination: Path) -> None:
+    """Actualiza latest.png sin dejar un archivo parcialmente escrito."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".part")
+    shutil.copyfile(source, temporary)
+    temporary.replace(destination)
+
+
 def _save_reflective(
     path: Path,
     reflectance: np.ndarray,
@@ -234,14 +243,10 @@ class SingleChannelProduct(BaseProduct):
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, source)
         timestamp = _timestamp(scan)
-        output = (
-            self.output_root
-            / domain_id
-            / source_id
-            / product_id
-            / f"{source_id}_{product_id}_{timestamp}.png"
-        )
-        outputs = (output,)
+        output_dir = self.output_root / domain_id / source_id / product_id
+        output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
+        latest = output_dir / "latest.png"
+        outputs = (output, latest)
 
         if dry_run:
             return ProductResult(
@@ -266,6 +271,8 @@ class SingleChannelProduct(BaseProduct):
             _save_thermal(output, data, channel, config)
             physical_quantity = "temperatura de brillo"
 
+        _atomic_copy(output, latest)
+
         return ProductResult(
             result_name,
             scan.scan_id,
@@ -273,7 +280,7 @@ class SingleChannelProduct(BaseProduct):
             outputs,
             (
                 f"{product_id}: C{channel:02d} generado con {physical_quantity} "
-                f"en {domain_id}/{source_id}/{product_id}"
+                f"en {domain_id}/{source_id}/{product_id}; latest.png actualizado"
             ),
             time.monotonic() - started,
         )
