@@ -6,7 +6,7 @@ from typing import Any
 
 from .aws import NoaaS3Client
 from .config import DownloadConfig
-from .models import Satellite, Scan
+from .models import DownloadScan, Satellite
 from .utils import belongs_to_satellite, calculate_age_minutes, extract_channel, extract_scan_id, scan_id_to_datetime
 
 
@@ -37,7 +37,7 @@ class ScanFinder:
 
     def find_valid_scans(self, scans: dict[str, dict[int, dict[str, Any]]], satellite: Satellite, reference_time: datetime) -> list[Scan]:
         required = set(self.config.channels)
-        valid: list[Scan] = []
+        valid: list[DownloadScan] = []
         for scan_id, scan_files in scans.items():
             scan_datetime = scan_id_to_datetime(scan_id)
             if scan_datetime is None:
@@ -47,11 +47,11 @@ class ScanFinder:
             age = calculate_age_minutes(scan_datetime, reference_time)
             if age < -self.config.future_tolerance_minutes or age > self.config.max_age_minutes:
                 continue
-            valid.append(Scan(satellite, scan_id, scan_datetime, scan_files))
+            valid.append(DownloadScan(satellite, scan_id, scan_datetime, scan_files))
         valid.sort(key=lambda scan: scan.scan_datetime)
         return valid[-self.config.max_scans_per_run:]
 
-    def select_available_satellite(self, reference_time: datetime) -> tuple[Satellite | None, list[Scan]]:
+    def select_available_satellite(self, reference_time: datetime) -> tuple[Satellite | None, list[DownloadScan]]:
         for satellite in self.config.satellites:
             self.logger.info("=" * 75)
             self.logger.info("Evaluando disponibilidad de %s", satellite.name)

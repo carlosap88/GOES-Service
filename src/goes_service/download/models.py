@@ -13,7 +13,7 @@ class Satellite:
 
 
 @dataclass(slots=True)
-class Scan:
+class DownloadScan:
     satellite: Satellite
     scan_id: str
     scan_datetime: datetime
