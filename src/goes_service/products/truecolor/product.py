@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any, Mapping
@@ -135,6 +136,14 @@ def _save_rgb(path: Path, rgb: np.ndarray) -> None:
     temporary.replace(path)
 
 
+def _atomic_copy(source: Path, destination: Path) -> None:
+    """Actualiza latest.png sin dejar un archivo parcialmente escrito."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".part")
+    shutil.copyfile(source, temporary)
+    temporary.replace(destination)
+
+
 class TrueColorProduct(BaseProduct):
     """Producto TrueColor ABI basado en C01, C02 y C03."""
 
@@ -169,20 +178,17 @@ class TrueColorProduct(BaseProduct):
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, files[2])
         timestamp = _timestamp(scan)
-        output = (
-            self.output_root
-            / domain_id
-            / source_id
-            / product_id
-            / f"{source_id}_{product_id}_{timestamp}.png"
-        )
+        output_dir = self.output_root / domain_id / source_id / product_id
+        output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
+        latest = output_dir / "latest.png"
+        outputs = (output, latest)
 
         if dry_run:
             return ProductResult(
                 result_name,
                 scan.scan_id,
                 RunStatus.SKIPPED,
-                (output,),
+                outputs,
                 "dry-run: TrueColor no generado",
                 time.monotonic() - started,
             )
@@ -211,12 +217,16 @@ class TrueColorProduct(BaseProduct):
             config=config,
         )
         _save_rgb(output, rgb)
+        _atomic_copy(output, latest)
 
         return ProductResult(
             result_name,
             scan.scan_id,
             RunStatus.SUCCEEDED,
-            (output,),
-            f"TrueColor generado en {domain_id}/{source_id}/{product_id}",
+            outputs,
+            (
+                f"TrueColor generado en {domain_id}/{source_id}/{product_id}; "
+                "latest.png actualizado"
+            ),
             time.monotonic() - started,
         )
