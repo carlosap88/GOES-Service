@@ -13,6 +13,7 @@ from .database import Database
 class ScanRepository:
     def __init__(self, db: Database):
         self.db = db
+        self.latest_only = False
 
     def upsert(
         self,
@@ -96,6 +97,10 @@ class ScanRepository:
         Incluye escaneos ``done`` cuando se habilita un producto nuevo que nunca
         fue ejecutado para ellos. Un producto se considera completo únicamente
         cuando existe un registro ``succeeded`` en ``product_runs``.
+
+        Cuando ``latest_only`` está activo, devuelve exclusivamente el escaneo
+        pendiente más reciente según ``observed_at`` y, como respaldo,
+        ``discovered_at``.
         """
         if not products:
             return []
@@ -104,6 +109,9 @@ class ScanRepository:
             "SELECT ? AS product" if index == 0 else "SELECT ?"
             for index, _ in enumerate(products)
         )
+
+        direction = "DESC" if self.latest_only else "ASC"
+        effective_limit = 1 if self.latest_only else limit
 
         query = f"""
             SELECT scans.*
@@ -122,12 +130,12 @@ class ScanRepository:
                   )
               )
             ORDER BY
-                COALESCE(scans.observed_at, scans.discovered_at),
-                scans.discovered_at
+                COALESCE(scans.observed_at, scans.discovered_at) {direction},
+                scans.discovered_at {direction}
             LIMIT ?
         """
 
-        parameters = [max_attempts, *products, limit]
+        parameters = [max_attempts, *products, effective_limit]
         with self.db.connect() as connection:
             return connection.execute(query, parameters).fetchall()
 
