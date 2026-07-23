@@ -41,7 +41,7 @@ def main(argv=None):
     if not lock.is_absolute(): lock=s.source.parent.parent/lock
     with ProcessLock(lock):
         if args.command=='run': Orchestrator(c).run(dry_run=args.dry_run,skip_download=args.skip_download); return 0
-        if args.command=='discover': print(len(c.discovery_service.execute(persist=False))); return 0
+        if args.command=='discover': print(len(c.discovery_service.execute(persist=True))); return 0
         if args.command=='process': print(len(c.processing_service.execute(dry_run=args.dry_run,limit=args.limit))); return 0
         if args.command=='recover':
             print('Use workflow.stale_processing_minutes; recuperación automática prevista en timer.'); return 0

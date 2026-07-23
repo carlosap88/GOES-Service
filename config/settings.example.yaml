@@ -1,6 +1,6 @@
 service:
   name: GOES Service
-  environment: development
+  environment: example
   timezone: UTC
   log_level: INFO
   lock_file: ./runtime/goes-service.lock
@@ -8,21 +8,33 @@ service:
 
 paths:
   input: ./data/input
+  ready: ./runtime/incoming-ready
   output: ./data/output
   cache: ./data/cache
   temp: ./data/temp
   state: ./runtime/state
   logs: ./logs
   assets: ./assets
-  legacy_scripts: ./migration_sources
 
 provider:
-  type: legacy_subprocess
-  command: ["python", "./migration_sources/download_GOES.py"]
+  type: native_noaa
+  product: ABI-L1b-RadF
+  input_product: ABI-L1b-RadF
+
+  satellites:
+    - name: G19
+      bucket: noaa-goes19
+
+  required_channels: [1, 2, 3, 4, 5, 6, 7, 9, 13, 15]
+  strict_complete: true
+
+  ready_glob: "*.ready"
+  scan_glob: "**/*.nc"
+
+  hours_back: 3
+  max_scans_per_run: 18
   timeout_seconds: 1200
   retries: 2
-  ready_glob: "**/READY*"
-  scan_glob: "**/*.nc"
 
 workflow:
   stale_processing_minutes: 90
@@ -36,16 +48,16 @@ products:
     plugin: manifest
     timeout_seconds: 60
     output_subdir: manifest
+
   truecolor:
-    enabled: false
-    plugin: legacy_subprocess
-    command: ["python", "./migration_sources/process_G19_Truecolor_Plot_Peru.py"]
+    enabled: true
+    plugin: truecolor
     timeout_seconds: 1800
     output_subdir: truecolor
+
   bands:
-    enabled: false
-    plugin: legacy_subprocess
-    command: ["python", "./migration_sources/process_G19_Bands_Plot_Peru.py"]
+    enabled: true
+    plugin: bands
     timeout_seconds: 2400
     output_subdir: bands
 

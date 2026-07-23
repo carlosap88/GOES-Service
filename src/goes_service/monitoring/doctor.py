@@ -1,24 +1,130 @@
 from __future__ import annotations
+
 from dataclasses import dataclass
-from pathlib import Path
-import shutil, sqlite3
+import sqlite3
+import sys
+
 from goes_service.core.config import Settings
+
 
 @dataclass(frozen=True)
 class Check:
-    name: str; ok: bool; detail: str
+    name: str
+    ok: bool
+    detail: str
 
-def run_doctor(settings: Settings):
-    checks=[]
-    for n in ('input','output','cache','temp','state','logs','assets'):
-        p=settings.path(n); p.mkdir(parents=True,exist_ok=True); checks.append(Check(f'path:{n}',p.is_dir() and p.exists(),str(p)))
-    checks.append(Check('python',True,shutil.which('python') or 'python actual'))
+
+def _check_paths(settings: Settings) -> list[Check]:
+    checks: list[Check] = []
+
+    for name in (
+        "input",
+        "ready",
+        "output",
+        "cache",
+        "temp",
+        "state",
+        "logs",
+        "assets",
+    ):
+        path = settings.path(name)
+
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            checks.append(
+                Check(
+                    name=f"path:{name}",
+                    ok=path.exists() and path.is_dir(),
+                    detail=str(path),
+                )
+            )
+        except OSError as exc:
+            checks.append(
+                Check(
+                    name=f"path:{name}",
+                    ok=False,
+                    detail=str(exc),
+                )
+            )
+
+    return checks
+
+
+def _check_database(settings: Settings) -> Check:
     try:
-        settings.database.parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(settings.database); c.execute('select 1'); c.close(); checks.append(Check('sqlite',True,str(settings.database)))
-    except Exception as exc: checks.append(Check('sqlite',False,str(exc)))
-    for name,cfg in settings.section('products').items():
-        if cfg.get('enabled') and cfg.get('plugin')=='legacy_subprocess':
-            cmd=cfg.get('command',[]); script=Path(cmd[-1]) if cmd else Path('')
-            if not script.is_absolute(): script=settings.source.parent.parent/script
-            checks.append(Check(f'product:{name}',script.exists(),str(script)))
+        settings.database.parent.mkdir(parents=True, exist_ok=True)
+
+        with sqlite3.connect(settings.database) as connection:
+            connection.execute("SELECT 1")
+
+        return Check("sqlite", True, str(settings.database))
+    except Exception as exc:
+        return Check("sqlite", False, str(exc))
+
+
+def _check_provider(settings: Settings) -> list[Check]:
+    provider = settings.section("provider")
+    provider_type = str(provider.get("type", "noop")).strip().lower()
+
+    checks = [
+        Check(
+            name="provider:type",
+            ok=provider_type in {"noop", "native_noaa"},
+            detail=provider_type,
+        )
+    ]
+
+    if provider_type != "native_noaa":
+        return checks
+
+    product = str(provider.get("product", "")).strip()
+    satellites = provider.get("satellites", [])
+    channels = provider.get("channels", provider.get("required_channels", []))
+
+    checks.extend(
+        [
+            Check("provider:product", bool(product), product or "no definido"),
+            Check(
+                "provider:satellites",
+                isinstance(satellites, list) and bool(satellites),
+                repr(satellites),
+            ),
+            Check(
+                "provider:channels",
+                isinstance(channels, list) and bool(channels),
+                repr(channels),
+            ),
+        ]
+    )
+
+    try:
+        import boto3  # noqa: F401
+    except ImportError:
+        checks.append(
+            Check(
+                "dependency:boto3",
+                False,
+                "boto3 no está instalado",
+            )
+        )
+    else:
+        checks.append(Check("dependency:boto3", True, "disponible"))
+
+    return checks
+
+
+def run_doctor(settings: Settings) -> list[Check]:
+    checks = _check_paths(settings)
+
+    checks.append(
+        Check(
+            name="python",
+            ok=True,
+            detail=sys.executable,
+        )
+    )
+
+    checks.append(_check_database(settings))
+    checks.extend(_check_provider(settings))
+
     return checks

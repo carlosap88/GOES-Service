@@ -1,6 +1,6 @@
 service:
   name: GOES Service
-  environment: development
+  environment: production
   timezone: UTC
   log_level: INFO
   lock_file: ./runtime/goes-service.lock
@@ -15,17 +15,55 @@ paths:
   state: ./runtime/state
   logs: ./logs
   assets: ./assets
-  legacy_scripts: ./migration_sources
 
 provider:
-  type: legacy_subprocess
-  command: ["python", "./migration_sources/download_GOES.py"]
-  timeout_seconds: 1200
-  retries: 2
+  type: native_noaa
+
+  product: ABI-L1b-RadF
+  input_product: ABI-L1b-RadF
+
+  satellites:
+    - name: GOES-19
+      code: G19
+      bucket: noaa-goes19
+
+    # Preparado para failover
+    # - name: GOES-18
+    #   code: G18
+    #   bucket: noaa-goes18
+
+    # - name: GOES-16
+    #   code: G16
+    #   bucket: noaa-goes16
+
+  required_channels:
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    - 6
+    - 7
+    - 9
+    - 13
+    - 15
+
+  strict_complete: true
+
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
-  required_channels: [1, 2, 3, 4, 5, 6, 7, 9, 13, 15]
-  strict_complete: true
+
+  # Buscar únicamente la última hora
+  max_age_minutes: 60
+
+  # Tolerancia por diferencias de reloj
+  future_tolerance_minutes: 10
+
+  # Descargar solamente los últimos 6 escaneos
+  max_scans_per_run: 6
+
+  timeout_seconds: 1200
+  retries: 2
 
 workflow:
   stale_processing_minutes: 90
@@ -34,35 +72,22 @@ workflow:
   marker_mode: true
 
 products:
+
   manifest:
     enabled: true
     plugin: manifest
     timeout_seconds: 60
     output_subdir: manifest
+
   truecolor:
     enabled: true
-    plugin: truecolor_native
+    plugin: truecolor
     timeout_seconds: 1800
     output_subdir: truecolor
-    gamma: 2.0
-    contrast: 1.03
-    rayleigh_correction: true
-    minimum_solar_cosine: 0.10
-    ocean_blue: 1.06
-    ocean_green: 1.01
-    sharpen_sigma: 0.8
-    sharpen_amount: 0.08
-    dpi: 150
-    figure_size: [12, 10]
-    regions_config:
-      peru:
-        domain: [-86.0, -20.0, -62.0, 2.0]
-        resolution: 0.5
-        enabled: true
+
   bands:
-    enabled: false
-    plugin: legacy_subprocess
-    command: ["python", "./migration_sources/process_G19_Bands_Plot_Peru.py"]
+    enabled: true
+    plugin: bands
     timeout_seconds: 2400
     output_subdir: bands
 
@@ -73,7 +98,26 @@ publishers:
     destination: ./data/published
 
 retention:
-  input_days: 3
-  output_days: 30
-  temp_hours: 24
-  logs_days: 30
+
+  enabled: true
+
+  # Mantener únicamente una hora de NetCDF
+  keep_nc_minutes: 60
+
+  # Mantener una hora de marcadores READY
+  keep_ready_minutes: 60
+
+  # Mantener fallidos por seguridad
+  keep_failed_minutes: 180
+
+  # Mantener descargas parciales
+  keep_partial_minutes: 180
+
+  # Productos finales
+  keep_output_days: 365
+
+  # Logs
+  keep_logs_days: 30
+
+  # Base de datos nunca se elimina
+  keep_database: true

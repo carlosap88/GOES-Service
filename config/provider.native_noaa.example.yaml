@@ -1,0 +1,25 @@
+provider:
+  type: native_noaa
+  product: ABI-L1b-RadF
+
+  satellites:
+    - name: GOES-19
+      code: G19
+      bucket: noaa-goes19
+    - name: GOES-16
+      code: G16
+      bucket: noaa-goes16
+    - name: GOES-18
+      code: G18
+      bucket: noaa-goes18
+
+  channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+  hours_back: 3
+  max_scans_per_run: 18
+  require_complete_scan: true
+  future_tolerance_minutes: 5
+  connect_timeout: 20
+  read_timeout: 180
+  max_retries: 5
+  lock_file: /data/State/GOES/goes-downloader.lock

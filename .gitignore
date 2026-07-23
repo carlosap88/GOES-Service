@@ -33,3 +33,5 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+# Datos satelitales descargados
+/data/input/G19/
