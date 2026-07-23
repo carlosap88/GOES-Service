@@ -19,8 +19,20 @@ def parser():
     sub=p.add_subparsers(dest='command',required=True)
     for name in ('run','discover','process','clean'):
         q=sub.add_parser(name); q.add_argument('--dry-run',action='store_true')
-        if name == 'run': q.add_argument('--skip-download',action='store_true')
-        if name in ('process',): q.add_argument('--limit',type=int,default=100)
+        if name == 'run':
+            q.add_argument('--skip-download',action='store_true')
+            q.add_argument(
+                '--latest',
+                action='store_true',
+                help='procesa únicamente el escaneo más reciente disponible',
+            )
+        if name == 'process':
+            q.add_argument('--limit',type=int,default=100)
+            q.add_argument(
+                '--latest',
+                action='store_true',
+                help='procesa únicamente el escaneo pendiente más reciente',
+            )
     sub.add_parser('doctor'); sub.add_parser('status'); sub.add_parser('products'); sub.add_parser('config-check'); sub.add_parser('version'); sub.add_parser('recover')
     return p
 
@@ -40,9 +52,16 @@ def main(argv=None):
     lock_value=s.section('service').get('lock_file','./runtime/goes-service.lock'); lock=Path(lock_value)
     if not lock.is_absolute(): lock=s.source.parent.parent/lock
     with ProcessLock(lock):
-        if args.command=='run': Orchestrator(c).run(dry_run=args.dry_run,skip_download=args.skip_download); return 0
+        if args.command=='run':
+            c.scans.latest_only = args.latest
+            Orchestrator(c).run(dry_run=args.dry_run,skip_download=args.skip_download)
+            return 0
         if args.command=='discover': print(len(c.discovery_service.execute(persist=True))); return 0
-        if args.command=='process': print(len(c.processing_service.execute(dry_run=args.dry_run,limit=args.limit))); return 0
+        if args.command=='process':
+            c.scans.latest_only = args.latest
+            limit = 1 if args.latest else args.limit
+            print(len(c.processing_service.execute(dry_run=args.dry_run,limit=limit)))
+            return 0
         if args.command=='recover':
             print('Use workflow.stale_processing_minutes; recuperación automática prevista en timer.'); return 0
         if args.command=='clean':
