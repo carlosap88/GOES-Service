@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
+from goes_service.products.common.boundaries import apply_boundaries
 from goes_service.products.common.remap import (
     read_projection,
     remap_brightness_temperature,
@@ -161,11 +162,10 @@ def _atomic_copy(source: Path, destination: Path) -> None:
     temporary.replace(destination)
 
 
-def _save_reflective(
-    path: Path,
+def _reflective_image(
     reflectance: np.ndarray,
     config: Mapping[str, Any],
-) -> None:
+) -> Image.Image:
     low = float(config.get("percentile_low", 1.0))
     high = float(config.get("percentile_high", 99.0))
     if not 0 <= low < high <= 100:
@@ -176,15 +176,14 @@ def _save_reflective(
         image = ImageOps.invert(image)
     elif variant != "standard":
         raise ValueError(f"Variante no soportada: {variant!r}.")
-    _atomic_save(path, image)
+    return image
 
 
-def _save_thermal(
-    path: Path,
+def _thermal_image(
     temperature_k: np.ndarray,
     channel: int,
     config: Mapping[str, Any],
-) -> None:
+) -> Image.Image:
     variant = str(config.get("variant", "standard")).strip().lower()
     rgb = enhance_single_channel(
         temperature_k,
@@ -193,7 +192,7 @@ def _save_thermal(
         config=config,
     )
     pixels = np.rint(np.clip(rgb, 0.0, 1.0) * 255.0).astype(np.uint8)
-    _atomic_save(path, Image.fromarray(pixels, mode="RGB"))
+    return Image.fromarray(pixels, mode="RGB")
 
 
 class SingleChannelProduct(BaseProduct):
@@ -264,13 +263,15 @@ class SingleChannelProduct(BaseProduct):
 
         if channel <= 6:
             data = remap_reflectance(source, domain, resolution, projection)
-            _save_reflective(output, data, config)
+            image = _reflective_image(data, config)
             physical_quantity = "reflectancia"
         else:
             data = remap_brightness_temperature(source, domain, resolution, projection)
-            _save_thermal(output, data, channel, config)
+            image = _thermal_image(data, channel, config)
             physical_quantity = "temperatura de brillo"
 
+        image = apply_boundaries(image, domain, self.project_root, config)
+        _atomic_save(output, image)
         _atomic_copy(output, latest)
 
         return ProductResult(
