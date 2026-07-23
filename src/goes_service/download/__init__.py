@@ -1,5 +1,11 @@
 from .config import DownloadConfig, default_download_config
 from .downloader import Downloader
-from .models import Satellite, DownloadScan
+from .models import DownloadScan, Satellite
 
-__all__ = ["DownloadConfig", "Downloader", "Satellite", "DownloadScan", "default_download_config"]
+__all__ = [
+    "DownloadConfig",
+    "Downloader",
+    "DownloadScan",
+    "Satellite",
+    "default_download_config",
+]
