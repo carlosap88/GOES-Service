@@ -7,7 +7,7 @@ from typing import Any
 
 from .aws import NoaaS3Client
 from .config import DownloadConfig
-from .models import Satellite, Scan
+from .models import Satellite, DownloadScan
 
 
 class DownloadStorage:
@@ -23,7 +23,7 @@ class DownloadStorage:
     def file_is_complete(path: Path, expected_size: int) -> bool:
         return path.is_file() and path.stat().st_size == expected_size
 
-    def scan_is_complete_locally(self, scan: Scan) -> bool:
+    def scan_is_complete_locally(self, scan: DownloadScan) -> bool:
         for channel in self.config.channels:
             item = scan.files.get(channel)
             if item is None:
@@ -36,7 +36,7 @@ class DownloadStorage:
     def get_ready_path(self, satellite: Satellite, scan_id: str) -> Path:
         return self.config.ready_dir / f"{satellite.code}_{scan_id}.ready"
 
-    def mark_scan_ready(self, scan: Scan) -> Path:
+    def mark_scan_ready(self, scan: DownloadScan) -> Path:
         ready = self.get_ready_path(scan.satellite, scan.scan_id)
         temporary = ready.with_suffix(".ready.tmp")
         temporary.write_text(
@@ -69,7 +69,7 @@ class DownloadStorage:
             raise
         return "downloaded"
 
-    def download_complete_scan(self, scan: Scan) -> tuple[int, int, list[int]]:
+    def download_complete_scan(self, scan: DownloadScan) -> tuple[int, int, list[int]]:
         downloaded = existing = 0
         failed: list[int] = []
         for channel in self.config.channels:
