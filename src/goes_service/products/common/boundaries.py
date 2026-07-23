@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import matplotlib
+import yaml
 
 matplotlib.use("Agg")
 
@@ -21,30 +22,14 @@ _LEVEL_ALIASES = {
     "coastline": ("coastline", "coastlines", "continental", "costa", "costas"),
     "country": ("country", "countries", "pais", "paises", "national"),
     "state": (
-        "state",
-        "states",
-        "admin_1",
-        "admin1",
-        "department",
-        "departments",
-        "departamento",
-        "departamentos",
+        "state", "states", "admin_1", "admin1", "department", "departments",
+        "departamento", "departamentos",
     ),
     "province": (
-        "province",
-        "provinces",
-        "admin_2",
-        "admin2",
-        "provincia",
-        "provincias",
+        "province", "provinces", "admin_2", "admin2", "provincia", "provincias",
     ),
     "district": (
-        "district",
-        "districts",
-        "admin_3",
-        "admin3",
-        "distrito",
-        "distritos",
+        "district", "districts", "admin_3", "admin3", "distrito", "distritos",
     ),
 }
 
@@ -65,9 +50,34 @@ def _as_bool(value: Any, default: bool = True) -> bool:
     return str(value).strip().lower() not in {"0", "false", "no", "off", "none"}
 
 
-def _boundary_config(config: Mapping[str, Any]) -> Mapping[str, Any]:
-    value = config.get("boundaries")
+def _yaml_config(project_root: Path) -> Mapping[str, Any]:
+    path = project_root / "config" / "boundaries.yaml"
+    if not path.is_file():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:
+        LOGGER.warning("No se pudo leer %s: %s", path, exc)
+        return {}
+    if not isinstance(data, Mapping):
+        LOGGER.warning("%s debe contener un objeto YAML", path)
+        return {}
+    value = data.get("boundaries", data)
     return value if isinstance(value, Mapping) else {}
+
+
+def _boundary_config(project_root: Path, config: Mapping[str, Any]) -> dict[str, Any]:
+    result = dict(_yaml_config(project_root))
+    inline = config.get("boundaries")
+    if isinstance(inline, Mapping):
+        for key, value in inline.items():
+            if key in {"styles", "paths"} and isinstance(value, Mapping):
+                merged = dict(result.get(key, {}))
+                merged.update(value)
+                result[key] = merged
+            else:
+                result[key] = value
+    return result
 
 
 def select_boundary_levels(
@@ -97,24 +107,25 @@ def select_boundary_levels(
             raise ValueError(f"boundary_level no soportado: {configured_level!r}")
         return hierarchy[level]
 
-    # Sudamérica/continente: países y primer nivel administrativo.
+    if span > 40.0:
+        return "coastline", "country"
     if span > 15.0:
         return "coastline", "country", "state"
-    # País o macroregión: departamentos/estados y provincias.
     if span > 5.0:
         return "country", "state", "province"
-    # Región/provincia local: incluye distritos.
     return "state", "province", "district"
 
 
-def _configured_paths(config: Mapping[str, Any]) -> Mapping[str, Any]:
-    boundaries = _boundary_config(config)
-    value = boundaries.get("paths", config.get("boundary_paths", {}))
-    return value if isinstance(value, Mapping) else {}
+def _country_id(boundaries: Mapping[str, Any], config: Mapping[str, Any]) -> str:
+    value = boundaries.get("country_id", config.get("boundary_country", "peru"))
+    return str(value or "peru").strip().lower()
 
 
-def _boundaries_root(project_root: Path, config: Mapping[str, Any]) -> Path:
-    boundaries = _boundary_config(config)
+def _boundaries_root(
+    project_root: Path,
+    boundaries: Mapping[str, Any],
+    config: Mapping[str, Any],
+) -> Path:
     value = boundaries.get("root", config.get("boundaries_root", "assets/boundaries"))
     root = Path(str(value)).expanduser()
     return root if root.is_absolute() else project_root / root
@@ -133,27 +144,41 @@ def _expand_path(value: Any, project_root: Path) -> list[Path]:
     return paths
 
 
-def _discover_paths(level: str, project_root: Path, config: Mapping[str, Any]) -> list[Path]:
-    configured = _configured_paths(config)
-    for alias in _LEVEL_ALIASES[level]:
-        if alias in configured:
-            return _expand_path(configured[alias], project_root)
+def _discover_paths(
+    level: str,
+    project_root: Path,
+    boundaries: Mapping[str, Any],
+    config: Mapping[str, Any],
+) -> list[Path]:
+    configured = boundaries.get("paths", config.get("boundary_paths", {}))
+    if isinstance(configured, Mapping):
+        for alias in _LEVEL_ALIASES[level]:
+            if alias in configured:
+                return _expand_path(configured[alias], project_root)
 
-    root = _boundaries_root(project_root, config)
+    root = _boundaries_root(project_root, boundaries, config)
+    country_root = root / _country_id(boundaries, config)
+    search_roots = (country_root, root)
     paths: list[Path] = []
-    for alias in _LEVEL_ALIASES[level]:
-        candidate = root / alias
-        if candidate.is_dir():
-            paths.extend(sorted(candidate.rglob("*.shp")))
-        candidate_file = root / f"{alias}.shp"
-        if candidate_file.exists():
-            paths.append(candidate_file)
+
+    for search_root in search_roots:
+        for alias in _LEVEL_ALIASES[level]:
+            candidate = search_root / alias
+            if candidate.is_dir():
+                paths.extend(sorted(candidate.rglob("*.shp")))
+            candidate_file = search_root / f"{alias}.shp"
+            if candidate_file.exists():
+                paths.append(candidate_file)
+
     return list(dict.fromkeys(paths))
 
 
-def _style(level: str, config: Mapping[str, Any]) -> dict[str, Any]:
+def _style(
+    level: str,
+    boundaries: Mapping[str, Any],
+    config: Mapping[str, Any],
+) -> dict[str, Any]:
     result = dict(_DEFAULT_STYLES[level])
-    boundaries = _boundary_config(config)
     styles = boundaries.get("styles", config.get("boundary_styles", {}))
     if isinstance(styles, Mapping) and isinstance(styles.get(level), Mapping):
         result.update(styles[level])
@@ -167,20 +192,14 @@ def apply_boundaries(
     project_root: Path,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    """Superpone límites locales sobre una imagen ya remapeada.
-
-    Los shapefiles se buscan por defecto en ``assets/boundaries``. La ausencia de
-    una capa no detiene el producto: se registra una advertencia y se continúa.
-    """
-    boundaries = _boundary_config(config)
+    """Superpone límites administrativos locales sobre una imagen remapeada."""
+    project_root = Path(project_root)
+    boundaries = _boundary_config(project_root, config)
     enabled = boundaries.get("enabled", config.get("show_boundaries", True))
     if not _as_bool(enabled):
         return image
 
-    configured_level = boundaries.get(
-        "level",
-        config.get("boundary_level", "automatic"),
-    )
+    configured_level = boundaries.get("level", config.get("boundary_level", "automatic"))
     levels = select_boundary_levels(domain, str(configured_level))
     if not levels:
         return image
@@ -203,11 +222,11 @@ def apply_boundaries(
     loaded = 0
     try:
         for zorder, level in enumerate(levels, start=10):
-            paths = _discover_paths(level, Path(project_root), config)
+            paths = _discover_paths(level, project_root, boundaries, config)
             if not paths:
                 LOGGER.warning("No se encontraron shapefiles para boundary level=%s", level)
                 continue
-            style = _style(level, config)
+            style = _style(level, boundaries, config)
             for path in paths:
                 try:
                     geometries = list(Reader(str(path)).geometries())
@@ -220,7 +239,7 @@ def apply_boundaries(
                         **style,
                     )
                     loaded += 1
-                except Exception as exc:  # pragma: no cover - depende del shape real
+                except Exception as exc:
                     LOGGER.warning("No se pudo cargar %s: %s", path, exc)
 
         if loaded == 0:
