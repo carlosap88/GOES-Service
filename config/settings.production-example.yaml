@@ -15,6 +15,7 @@ paths:
   state: ./runtime/state
   logs: ./logs
   assets: ./assets
+  boundaries: ./assets/boundaries
 
 provider:
   type: native_noaa
@@ -54,12 +55,18 @@ products:
     plugin: truecolor
     timeout_seconds: 1800
     output_subdir: truecolor
+    show_boundaries: true
+    boundary_level: automatic
+    boundary_country: peru
 
   bands:
     enabled: true
     plugin: bands
     timeout_seconds: 2400
     output_subdir: bands
+    show_boundaries: true
+    boundary_level: automatic
+    boundary_country: peru
 
 publishers:
   filesystem:
