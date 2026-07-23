@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -5,7 +7,7 @@ from goes_service.core.config import load_settings
 
 
 @pytest.fixture
-def settings(tmp_path):
+def settings(tmp_path: Path):
     data = {
         "service": {
             "database": str(tmp_path / "runtime/db.sqlite3"),
@@ -43,17 +45,57 @@ def settings(tmp_path):
                 "output_subdir": "manifest",
             }
         },
+        "domain_sources": {
+            "directory": "./domains",
+            "pattern": "*.yaml",
+        },
         "retention": {},
     }
 
-    path = tmp_path / "config/settings.yaml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        yaml.safe_dump(data, sort_keys=False),
+    config_dir = tmp_path / "config"
+    domains_dir = config_dir / "domains"
+
+    domains_dir.mkdir(parents=True, exist_ok=True)
+
+    settings_path = config_dir / "settings.yaml"
+
+    settings_path.write_text(
+        yaml.safe_dump(
+            data,
+            sort_keys=False,
+            allow_unicode=True,
+        ),
         encoding="utf-8",
     )
 
-    return load_settings(path)
+    domain_data = {
+        "name": "test_domain",
+        "enabled": True,
+        "label": "Test Domain",
+        "extent": {
+            "west": -85.0,
+            "south": -20.0,
+            "east": -65.0,
+            "north": 2.0,
+        },
+        "resolution_km": 1.0,
+        "products": {
+            "manifest": {
+                "enabled": True,
+            }
+        },
+    }
+
+    (domains_dir / "test_domain.yaml").write_text(
+        yaml.safe_dump(
+            domain_data,
+            sort_keys=False,
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+
+    return load_settings(settings_path)
 
 
 def create_scan(settings, scan_id="20262022110203"):

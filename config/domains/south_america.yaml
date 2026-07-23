@@ -1,0 +1,23 @@
+name: south_america
+enabled: true
+
+label: Sudamérica
+description: Dominio continental para vigilancia meteorológica general.
+
+extent:
+  west: -95.0
+  south: -60.0
+  east: -25.0
+  north: 20.0
+
+resolution_km: 2.0
+
+products:
+  manifest:
+    enabled: true
+
+  truecolor:
+    enabled: true
+
+  bands:
+    enabled: true

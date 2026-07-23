@@ -1,20 +1,38 @@
+# =============================================================================
+# GOES Service v2.1.0
+# Configuración principal
+# =============================================================================
+
 service:
   name: GOES Service
   environment: production
   timezone: UTC
   log_level: INFO
+
   lock_file: ./runtime/goes-service.lock
   database: ./runtime/goes-service.sqlite3
+
+
+# =============================================================================
+# Rutas
+# =============================================================================
 
 paths:
   input: ./data/input
   ready: ./runtime/incoming-ready
   output: ./data/output
+
   cache: ./data/cache
   temp: ./data/temp
+
   state: ./runtime/state
   logs: ./logs
   assets: ./assets
+
+
+# =============================================================================
+# Proveedor NOAA
+# =============================================================================
 
 provider:
   type: native_noaa
@@ -27,14 +45,10 @@ provider:
       code: G19
       bucket: noaa-goes19
 
-    # Preparado para failover
+    # Failover futuro:
     # - name: GOES-18
     #   code: G18
     #   bucket: noaa-goes18
-
-    # - name: GOES-16
-    #   code: G16
-    #   bucket: noaa-goes16
 
   required_channels:
     - 1
@@ -53,23 +67,31 @@ provider:
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
 
-  # Buscar únicamente la última hora
   max_age_minutes: 60
-
-  # Tolerancia por diferencias de reloj
   future_tolerance_minutes: 10
-
-  # Descargar solamente los últimos 6 escaneos
   max_scans_per_run: 6
 
   timeout_seconds: 1200
   retries: 2
 
+
+# =============================================================================
+# Flujo de trabajo
+# =============================================================================
+
 workflow:
+  marker_mode: true
   stale_processing_minutes: 90
   max_attempts: 3
   continue_on_product_error: true
-  marker_mode: true
+
+
+# =============================================================================
+# Productos disponibles
+#
+# Se definen una sola vez.
+# Cada dominio decide cuáles habilita.
+# =============================================================================
 
 products:
 
@@ -91,33 +113,39 @@ products:
     timeout_seconds: 2400
     output_subdir: bands
 
+
+# =============================================================================
+# Dominios externos
+#
+# Solo se cargarán archivos *.yaml ubicados directamente en este directorio.
+# La carpeta disabled/ no será procesada.
+# =============================================================================
+
+domain_sources:
+  directory: ./domains
+  pattern: "*.yaml"
+
+
+# =============================================================================
+# Publicadores
+# =============================================================================
+
 publishers:
+
   filesystem:
     enabled: true
     type: filesystem
     destination: ./data/published
 
-retention:
 
+# =============================================================================
+# Retención
+# =============================================================================
+
+retention:
   enabled: true
 
-  # Mantener únicamente una hora de NetCDF
-  keep_nc_minutes: 60
-
-  # Mantener una hora de marcadores READY
-  keep_ready_minutes: 60
-
-  # Mantener fallidos por seguridad
-  keep_failed_minutes: 180
-
-  # Mantener descargas parciales
-  keep_partial_minutes: 180
-
-  # Productos finales
-  keep_output_days: 365
-
-  # Logs
-  keep_logs_days: 30
-
-  # Base de datos nunca se elimina
-  keep_database: true
+  input_days: 3
+  output_days: 30
+  temp_hours: 24
+  logs_days: 30
