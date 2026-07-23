@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any, Mapping
@@ -10,11 +11,7 @@ from PIL import Image
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 
-from .processor import (
-    compose_truecolor,
-    read_projection,
-    remap_band,
-)
+from .processor import compose_truecolor, read_projection, remap_band
 
 
 def _channel_from_name(path: Path) -> int | None:
@@ -25,10 +22,9 @@ def _channel_from_name(path: Path) -> int | None:
                 return int(token.rsplit("C", 1)[1][:2])
             except (ValueError, IndexError):
                 pass
-    marker = "C"
-    for i in range(len(name) - 2):
-        if name[i] == marker and name[i + 1:i + 3].isdigit():
-            return int(name[i + 1:i + 3])
+    for index in range(len(name) - 2):
+        if name[index] == "C" and name[index + 1:index + 3].isdigit():
+            return int(name[index + 1:index + 3])
     return None
 
 
@@ -42,50 +38,71 @@ def _files_by_channel(scan: Scan) -> dict[int, Path]:
     return files
 
 
+def _safe_component(value: Any, fallback: str) -> str:
+    text = str(value or "").strip().upper()
+    text = re.sub(r"[^A-Z0-9._-]+", "_", text).strip("._-")
+    return text or fallback
+
+
+def _domain_id(config: Mapping[str, Any]) -> str:
+    domain = config.get("_domain", config.get("domain"))
+    if isinstance(domain, Mapping):
+        value = domain.get("id") or domain.get("domain_id") or domain.get("name")
+        return _safe_component(value, "DOMAIN")
+    return _safe_component(config.get("domain_id"), "DOMAIN")
+
+
+def _source_id(
+    config: Mapping[str, Any],
+    scan: Scan,
+    source_file: Path,
+) -> str:
+    metadata = scan.metadata or {}
+    explicit = (
+        config.get("_source_id")
+        or config.get("source_id")
+        or metadata.get("source")
+        or metadata.get("satellite")
+        or metadata.get("platform")
+    )
+    if explicit:
+        return _safe_component(explicit, "GOES")
+
+    match = re.search(r"(?:^|_)G(\d{2})(?:_|\.)", source_file.name.upper())
+    if match:
+        return f"GOES{match.group(1)}"
+    return "GOES"
+
+
+def _timestamp(scan: Scan) -> str:
+    if scan.observed_at is not None:
+        return scan.observed_at.strftime("%Y%m%dT%H%M%SZ")
+    return _safe_component(scan.scan_id, "SCAN")
+
+
 def _domain(config: Mapping[str, Any]) -> list[float]:
-    """
-    Obtiene el dominio geográfico del producto.
-
-    Formato interno:
-        [oeste, sur, este, norte]
-
-    Admite:
-    - Google Sheets/AppSheet: left, bottom, right, top
-    - Configuración histórica: west, south, east, north
-    - Lista directa: [west, south, east, north]
-    """
-
-    value = config.get("domain")
-
+    """Obtiene el dominio geográfico solicitado desde Google Sheets."""
+    value = config.get("_domain", config.get("domain"))
     if value is None:
-        raise ValueError(
-            "TrueColor requiere un dominio operacional."
-        )
+        raise ValueError("TrueColor requiere un dominio operacional.")
 
     if isinstance(value, Mapping):
         west = value.get("left", value.get("west"))
         south = value.get("bottom", value.get("south"))
         east = value.get("right", value.get("east"))
         north = value.get("top", value.get("north"))
-
         values = [west, south, east, north]
-
         if any(item is None for item in values):
-            raise ValueError(
-                "El dominio debe contener left, bottom, right y top."
-            )
-
+            raise ValueError("El dominio debe contener left, bottom, right y top.")
         value = values
 
     if not isinstance(value, (list, tuple)) or len(value) != 4:
         raise ValueError(
-            "El dominio TrueColor debe tener el formato "
-            "[oeste, sur, este, norte]."
+            "El dominio TrueColor debe tener el formato [oeste, sur, este, norte]."
         )
 
     domain = [float(item) for item in value]
     west, south, east, north = domain
-
     if not -180.0 <= west <= 180.0:
         raise ValueError("left/west debe estar entre -180 y 180.")
     if not -180.0 <= east <= 180.0:
@@ -98,18 +115,14 @@ def _domain(config: Mapping[str, Any]) -> list[float]:
         raise ValueError("left/west debe ser menor que right/east.")
     if south >= north:
         raise ValueError("bottom/south debe ser menor que top/north.")
-
     return domain
 
 
 def _save_rgb(path: Path, rgb: np.ndarray) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = np.asarray(rgb, dtype=np.float32)
-
     if data.ndim != 3 or data.shape[2] != 3:
-        raise ValueError(
-            f"TrueColor produjo una matriz inválida: {data.shape}"
-        )
+        raise ValueError(f"TrueColor produjo una matriz inválida: {data.shape}")
 
     data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=0.0)
     data = np.clip(data, 0.0, 1.0)
@@ -143,19 +156,25 @@ class TrueColorProduct(BaseProduct):
         dry_run: bool = False,
     ) -> ProductResult:
         started = time.monotonic()
-        result_name = str(config.get("_product_name", self.name))
+        result_name = str(config.get("_product_name", self.name)).strip()
         files = _files_by_channel(scan)
         missing = [channel for channel in (1, 2, 3) if channel not in files]
-
         if missing:
-            raise ValueError(
-                f"TrueColor requiere C01, C02 y C03; faltan: {missing}"
-            )
+            raise ValueError(f"TrueColor requiere C01, C02 y C03; faltan: {missing}")
 
+        product_id = _safe_component(
+            config.get("product_id") or config.get("_product_id") or "GOES_TRUECOLOR",
+            "GOES_TRUECOLOR",
+        )
+        domain_id = _domain_id(config)
+        source_id = _source_id(config, scan, files[2])
+        timestamp = _timestamp(scan)
         output = (
             self.output_root
-            / str(config.get("output_subdir", "truecolor"))
-            / f"{scan.scan_id}.png"
+            / domain_id
+            / source_id
+            / product_id
+            / f"{source_id}_{product_id}_{timestamp}.png"
         )
 
         if dry_run:
@@ -170,9 +189,7 @@ class TrueColorProduct(BaseProduct):
 
         observation_time = scan.observed_at
         if observation_time is None:
-            raise ValueError(
-                f"El escaneo {scan.scan_id} no tiene observed_at."
-            )
+            raise ValueError(f"El escaneo {scan.scan_id} no tiene observed_at.")
 
         domain = _domain(config)
         resolution = float(config.get("resolution", 2.0))
@@ -180,7 +197,6 @@ class TrueColorProduct(BaseProduct):
             raise ValueError("resolution debe ser mayor que cero.")
 
         projection = read_projection(files[2])
-
         ch01 = remap_band(files[1], domain, resolution, projection)
         ch02 = remap_band(files[2], domain, resolution, projection)
         ch03 = remap_band(files[3], domain, resolution, projection)
@@ -201,6 +217,6 @@ class TrueColorProduct(BaseProduct):
             scan.scan_id,
             RunStatus.SUCCEEDED,
             (output,),
-            "imagen TrueColor generada",
+            f"TrueColor generado en {domain_id}/{source_id}/{product_id}",
             time.monotonic() - started,
         )
