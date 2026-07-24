@@ -81,7 +81,12 @@ def _resolve_cpt_path(config: Mapping[str, Any]) -> Path:
 
 @lru_cache(maxsize=32)
 def _load_cpt(path: str) -> tuple[np.ndarray, np.ndarray]:
-    """Lee una tabla GMT CPT RGB y devuelve nodos y colores normalizados."""
+    """Lee una tabla GMT CPT RGB y devuelve nodos y colores normalizados.
+
+    Los nodos y los colores se ordenan juntos antes de convertirlos a NumPy.
+    Esto evita buscar claves ``float`` mediante valores ``np.float32``, cuya
+    representación puede variar para decimales como ``-103.15``.
+    """
     cpt_path = Path(path)
     samples: dict[float, tuple[float, float, float]] = {}
 
@@ -113,9 +118,13 @@ def _load_cpt(path: str) -> tuple[np.ndarray, np.ndarray]:
             f"El archivo CPT no contiene una paleta RGB válida: {cpt_path}"
         )
 
-    positions = np.asarray(sorted(samples), dtype=np.float32)
+    ordered_samples = sorted(samples.items(), key=lambda item: item[0])
+    positions = np.asarray(
+        [position for position, _ in ordered_samples],
+        dtype=np.float32,
+    )
     colors = np.asarray(
-        [samples[value] for value in positions],
+        [color for _, color in ordered_samples],
         dtype=np.float32,
     )
 
