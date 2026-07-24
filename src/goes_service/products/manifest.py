@@ -16,7 +16,8 @@ class ManifestProduct(BaseProduct):
     name = "manifest"
 
     def __init__(self, output_root: Path):
-        self.output_root = output_root
+        self.output_root = Path(output_root)
+        self.project_root = self.output_root.parent.parent
 
     def process(
         self,
@@ -26,26 +27,21 @@ class ManifestProduct(BaseProduct):
         dry_run: bool = False,
     ) -> ProductResult:
         start = time.monotonic()
-        result_name = str(
-            config.get("_product_name", self.name)
-        ).strip() or self.name
+        result_name = str(config.get("_product_name", self.name)).strip() or self.name
 
-        output = (
-            self.output_root
-            / str(config.get("output_subdir", "manifest"))
-            / f"{scan.scan_id}.json"
-        )
+        configured_root = config.get("manifest_root", "runtime/manifests")
+        manifest_root = Path(str(configured_root)).expanduser()
+        if not manifest_root.is_absolute():
+            manifest_root = self.project_root / manifest_root
+
+        output = manifest_root / f"{scan.scan_id}.json"
         files = [Path(value) for value in scan.metadata.get("files", [])]
         payload = {
             "scan_id": scan.scan_id,
             "native_scan_id": scan.metadata.get("native_scan_id"),
             "ready_marker": str(scan.path),
             "satellite": scan.satellite,
-            "observed_at": (
-                scan.observed_at.isoformat()
-                if scan.observed_at
-                else None
-            ),
+            "observed_at": scan.observed_at.isoformat() if scan.observed_at else None,
             "channels": scan.metadata.get("channels", []),
             "files": [],
         }
@@ -56,9 +52,7 @@ class ManifestProduct(BaseProduct):
                     {
                         "path": str(path),
                         "size": path.stat().st_size,
-                        "sha256": hashlib.sha256(
-                            path.read_bytes()
-                        ).hexdigest(),
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                     }
                 )
 
@@ -72,6 +66,6 @@ class ManifestProduct(BaseProduct):
             scan.scan_id,
             RunStatus.SUCCEEDED,
             (output,),
-            "manifest de escaneo generado",
+            "manifest operativo generado",
             time.monotonic() - start,
         )
