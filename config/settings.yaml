@@ -63,6 +63,18 @@ products:
     band13_cold_start_k: 240.0
     band13_overshoot_limit_k: 190.0
 
+  band09_alt:
+    enabled: true
+    plugin: band09_alt
+    timeout_seconds: 1800
+    output_subdir: band09_alt
+    channel: 9
+    variant: alternative
+    product_id: GOES_BAND09_ALT
+    cpt_path: assets/colortables/BAND09_ALT.cpt
+    show_boundaries: true
+    show_colorbar: true
+
   truecolor:
     enabled: true
     plugin: truecolor
