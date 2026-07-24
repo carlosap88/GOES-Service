@@ -8,35 +8,21 @@ service:
   environment: production
   timezone: UTC
   log_level: INFO
-
   lock_file: ./runtime/goes-service.lock
   database: ./runtime/goes-service.sqlite3
-
-
-# =============================================================================
-# Rutas
-# =============================================================================
 
 paths:
   input: ./data/input
   ready: ./runtime/incoming-ready
   output: ./data/output
-
   cache: ./data/cache
   temp: ./data/temp
-
   state: ./runtime/state
   logs: ./logs
   assets: ./assets
 
-
-# =============================================================================
-# Proveedor NOAA
-# =============================================================================
-
 provider:
   type: native_noaa
-
   product: ABI-L1b-RadF
   input_product: ABI-L1b-RadF
 
@@ -45,39 +31,15 @@ provider:
       code: G19
       bucket: noaa-goes19
 
-    # Failover futuro:
-    # - name: GOES-18
-    #   code: G18
-    #   bucket: noaa-goes18
-
-  required_channels:
-    - 1
-    - 2
-    - 3
-    - 4
-    - 5
-    - 6
-    - 7
-    - 9
-    - 13
-    - 15
-
+  required_channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 15]
   strict_complete: true
-
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
-
   max_age_minutes: 60
   future_tolerance_minutes: 10
   max_scans_per_run: 6
-
   timeout_seconds: 1200
   retries: 2
-
-
-# =============================================================================
-# Flujo de trabajo
-# =============================================================================
 
 workflow:
   marker_mode: true
@@ -85,28 +47,18 @@ workflow:
   max_attempts: 3
   continue_on_product_error: true
 
-
-# =============================================================================
-# Productos disponibles
-#
-# Se definen una sola vez.
-# Cada dominio decide cuáles habilita.
-# =============================================================================
-
 products:
-
   manifest:
     enabled: true
     plugin: manifest
     timeout_seconds: 60
     output_subdir: manifest
-    
+
   single_channel:
     enabled: true
     plugin: single_channel
     timeout_seconds: 1800
     output_subdir: single_channel
-
     band13_warm_limit_k: 330.0
     band13_cold_start_k: 240.0
     band13_overshoot_limit_k: 190.0
@@ -117,58 +69,45 @@ products:
     timeout_seconds: 1800
     output_subdir: truecolor
 
+  simple_water_vapor:
+    enabled: true
+    plugin: simple_water_vapor
+    timeout_seconds: 1800
+    output_subdir: simple_water_vapor
+    show_boundaries: true
+    show_colorbar: false
+    channel_ranges_c:
+      "13": {minimum: -70.86, maximum: 5.81}
+      "8": {minimum: -58.49, maximum: -30.48}
+      "10": {minimum: -28.03, maximum: -12.12}
+
   bands:
     enabled: true
     plugin: bands
     timeout_seconds: 2400
     output_subdir: bands
 
-
-# =============================================================================
-# Dominios externos
-#
-# Solo se cargarán archivos *.yaml ubicados directamente en este directorio.
-# La carpeta disabled/ no será procesada.
-# =============================================================================
-
 domain_sources:
   directory: ./domains
   pattern: "*.yaml"
 
-
-# =============================================================================
-# Publicadores
-# =============================================================================
-
 publishers:
-
   filesystem:
     enabled: true
     type: filesystem
     destination: ./data/published
 
-
-# =============================================================================
-# Retención
-# =============================================================================
-
 retention:
   enabled: true
-
   input_days: 3
   output_days: 30
   temp_hours: 24
   logs_days: 30
 
-# =============================================================================
-# Google Sheets
-# =============================================================================
-
 google_sheets:
   enabled: true
   spreadsheet_id: "1lL2_PKroMMZPmaTutLE5sIu85UfKMnvOo_9MpiXVi6s"
   credentials_file: "secrets/gestion-de-datos-467614-650ed9dc9f9e.json"
-
   requests_sheet: "SOLICITUDES"
   domains_sheet: "DOMINIOS"
   products_sheet: "CATALOGO_PRODUCTOS"
