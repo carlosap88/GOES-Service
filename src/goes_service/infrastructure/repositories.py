@@ -92,11 +92,12 @@ class ScanRepository:
         max_attempts: int,
         limit: int = 100,
     ):
-        """Devuelve escaneos que aún tienen al menos un producto pendiente.
+        """Devuelve escaneos con al menos un producto realmente pendiente.
 
         Incluye escaneos ``done`` cuando se habilita un producto nuevo que nunca
-        fue ejecutado para ellos. Un producto se considera completo únicamente
-        cuando existe un registro ``succeeded`` en ``product_runs``.
+        fue ejecutado para ellos. Una ejecución se considera terminal cuando su
+        estado es ``succeeded`` o ``skipped``. Esto evita reintentos infinitos
+        para entradas que legítimamente no existen en un escaneo.
 
         Cuando ``latest_only`` está activo, devuelve exclusivamente el escaneo
         pendiente más reciente según ``observed_at`` y, como respaldo,
@@ -126,7 +127,7 @@ class ScanRepository:
                       FROM product_runs
                       WHERE product_runs.scan_id = scans.scan_id
                         AND product_runs.product = enabled_products.product
-                        AND product_runs.status = 'succeeded'
+                        AND product_runs.status IN ('succeeded', 'skipped')
                   )
               )
             ORDER BY
