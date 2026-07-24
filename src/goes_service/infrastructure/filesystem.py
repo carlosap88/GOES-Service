@@ -29,7 +29,7 @@ class ReadyScanDiscovery:
         input_dir: Path,
         ready_glob: str = "*.ready",
         scan_glob: str = "**/*.nc",
-        required_channels: Iterable[int] = (1, 2, 3, 4, 5, 6, 7, 9, 13, 15),
+        required_channels: Iterable[int] = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16),
         strict_complete: bool = True,
         input_product: str = "ABI-L1b-RadF",
     ) -> None:

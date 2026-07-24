@@ -6,6 +6,7 @@ Requires-Python: >=3.11
 Description-Content-Type: text/markdown
 License-File: LICENSE
 Requires-Dist: PyYAML>=6.0
+Requires-Dist: rich>=13.7
 Provides-Extra: aws
 Requires-Dist: boto3>=1.34; extra == "aws"
 Provides-Extra: science

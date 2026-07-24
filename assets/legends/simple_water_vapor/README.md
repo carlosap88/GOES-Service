@@ -6,7 +6,7 @@ Coloque en esta carpeta la imagen PNG de interpretación con el nombre:
 interpretation_rgb.png
 ```
 
-El producto `simple_water_vapor` la superpone en la esquina superior derecha.
+El producto `simple_water_vapor` la superpone en la esquina inferior derecha.
 La configuración predeterminada usa el 15 % del ancho de la imagen final y
 conserva automáticamente la relación de aspecto.
 
