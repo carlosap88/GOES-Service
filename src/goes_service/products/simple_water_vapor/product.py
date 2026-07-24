@@ -12,6 +12,7 @@ from PIL import Image
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.boundaries import apply_boundaries
+from goes_service.products.common.overlays import apply_image_overlay
 from goes_service.products.common.remap import (
     read_projection,
     remap_brightness_temperature,
@@ -23,6 +24,9 @@ _DEFAULT_RANGES_C = {
     8: (-58.49, -30.48),
     10: (-28.03, -12.12),
 }
+_DEFAULT_LEGEND_PATH = (
+    "assets/legends/simple_water_vapor/interpretation_rgb.png"
+)
 
 
 def _channel_from_name(path: Path) -> int | None:
@@ -224,6 +228,16 @@ class SimpleWaterVaporProduct(BaseProduct):
         render_config["show_colorbar"] = False
         image = apply_boundaries(image, domain, self.project_root, render_config)
 
+        legend_config = config.get("interpretation_legend", config.get("legend", {}))
+        if not isinstance(legend_config, Mapping):
+            legend_config = {"enabled": bool(legend_config)}
+        image = apply_image_overlay(
+            image,
+            self.project_root,
+            legend_config,
+            default_path=_DEFAULT_LEGEND_PATH,
+        )
+
         _atomic_save(output, image)
         _atomic_copy(output, latest)
 
@@ -234,7 +248,7 @@ class SimpleWaterVaporProduct(BaseProduct):
             outputs,
             (
                 f"{product_id}: Simple Water Vapor RGB generado con "
-                "B13/B08/B10; latest.png actualizado"
+                "B13/B08/B10; leyenda aplicada; latest.png actualizado"
             ),
             time.monotonic() - started,
         )
