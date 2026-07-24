@@ -13,6 +13,7 @@ import cartopy.crs as ccrs
 import matplotlib.pyplot as plt
 import numpy as np
 from cartopy.io.shapereader import Reader
+from matplotlib.lines import Line2D
 from PIL import Image
 
 LOGGER = logging.getLogger(__name__)
@@ -39,6 +40,14 @@ _DEFAULT_STYLES: dict[str, dict[str, Any]] = {
     "state": {"edgecolor": "white", "linewidth": 0.65, "linestyle": "solid"},
     "province": {"edgecolor": "white", "linewidth": 0.4, "linestyle": "solid"},
     "district": {"edgecolor": "white", "linewidth": 0.25, "linestyle": "dotted"},
+}
+
+_DEFAULT_LABELS = {
+    "coastline": "Línea de costa",
+    "country": "Límite nacional",
+    "state": "Límite departamental",
+    "province": "Límite provincial",
+    "district": "Límite distrital",
 }
 
 
@@ -71,7 +80,7 @@ def _boundary_config(project_root: Path, config: Mapping[str, Any]) -> dict[str,
     inline = config.get("boundaries")
     if isinstance(inline, Mapping):
         for key, value in inline.items():
-            if key in {"styles", "paths"} and isinstance(value, Mapping):
+            if key in {"styles", "paths", "labels"} and isinstance(value, Mapping):
                 merged = dict(result.get(key, {}))
                 merged.update(value)
                 result[key] = merged
@@ -186,6 +195,24 @@ def _style(
     return result
 
 
+def _legend_label(level: str, boundaries: Mapping[str, Any]) -> str:
+    labels = boundaries.get("labels", {})
+    if isinstance(labels, Mapping) and labels.get(level):
+        return str(labels[level])
+    return _DEFAULT_LABELS[level]
+
+
+def _legend_handle(level: str, style: Mapping[str, Any], label: str) -> Line2D:
+    return Line2D(
+        [0],
+        [0],
+        color=style.get("edgecolor", "white"),
+        linewidth=float(style.get("linewidth", 1.0)),
+        linestyle=style.get("linestyle", "solid"),
+        label=label,
+    )
+
+
 def apply_boundaries(
     image: Image.Image,
     domain: Sequence[float],
@@ -206,27 +233,33 @@ def apply_boundaries(
 
     width, height = image.size
     dpi = 100.0
+    west, south, east, north = (float(value) for value in domain)
+    geo_extent = (west, east, south, north)
+
     figure = plt.figure(figsize=(width / dpi, height / dpi), dpi=dpi, frameon=False)
     axis = figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree())
-    axis.set_extent(domain, crs=ccrs.PlateCarree())
+    axis.set_extent(geo_extent, crs=ccrs.PlateCarree())
     axis.set_axis_off()
     axis.imshow(
         np.asarray(image.convert("RGB")),
         origin="upper",
-        extent=domain,
+        extent=geo_extent,
         transform=ccrs.PlateCarree(),
         interpolation="nearest",
         zorder=0,
     )
 
     loaded = 0
+    legend_handles: list[Line2D] = []
     try:
         for zorder, level in enumerate(levels, start=10):
             paths = _discover_paths(level, project_root, boundaries, config)
             if not paths:
                 LOGGER.warning("No se encontraron shapefiles para boundary level=%s", level)
                 continue
+
             style = _style(level, boundaries, config)
+            level_loaded = False
             for path in paths:
                 try:
                     geometries = list(Reader(str(path)).geometries())
@@ -239,11 +272,38 @@ def apply_boundaries(
                         **style,
                     )
                     loaded += 1
+                    level_loaded = True
                 except Exception as exc:
                     LOGGER.warning("No se pudo cargar %s: %s", path, exc)
 
+            if level_loaded:
+                legend_handles.append(
+                    _legend_handle(level, style, _legend_label(level, boundaries))
+                )
+
         if loaded == 0:
             return image
+
+        show_legend = boundaries.get("show_legend", config.get("boundary_legend", True))
+        if legend_handles and _as_bool(show_legend):
+            legend = axis.legend(
+                handles=legend_handles,
+                loc="lower center",
+                bbox_to_anchor=(0.5, 0.012),
+                ncol=min(len(legend_handles), 3),
+                frameon=True,
+                fancybox=True,
+                framealpha=0.72,
+                facecolor="black",
+                edgecolor="white",
+                fontsize=max(7.0, min(11.0, width / 140.0)),
+                handlelength=2.6,
+                columnspacing=1.2,
+                borderpad=0.45,
+                labelspacing=0.35,
+            )
+            for text in legend.get_texts():
+                text.set_color("white")
 
         figure.canvas.draw()
         rendered = np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8)
