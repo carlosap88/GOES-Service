@@ -8,41 +8,31 @@ import numpy as np
 
 
 RGBArray = np.ndarray
+_PROJECT_ROOT = Path(__file__).resolve().parents[4]
+_DEFAULT_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
 
 
-def _default_cpt_path() -> Path:
+def _resolve_cpt_path(config: Mapping[str, Any]) -> Path:
+    """Resuelve el CPT configurado de forma independiente al directorio actual.
+
+    Las rutas relativas se interpretan desde la raíz del proyecto, no desde el
+    directorio desde el que se inició Python, systemd, cron o el operador.
     """
-    Ruta predeterminada del CPT dentro del proyecto.
+    configured = config.get("cpt_path") or _DEFAULT_CPT
+    path = Path(str(configured)).expanduser()
+    if not path.is_absolute():
+        path = _PROJECT_ROOT / path
+    path = path.resolve()
 
-    Estructura esperada:
-        <project_root>/assets/colortables/IR4AVHRR6.cpt
-    """
-
-    return (
-        Path(__file__).resolve().parents[4]
-        / "assets"
-        / "colortables"
-        / "IR4AVHRR6.cpt"
-    )
+    if not path.is_file():
+        raise FileNotFoundError(f"No existe la tabla de colores CPT: {path}")
+    return path
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=32)
 def _load_cpt(path: str) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Lee un archivo GMT/Generic Mapping Tools .cpt RGB.
-
-    Devuelve:
-        positions: valores numéricos del CPT.
-        colors: colores RGB normalizados a [0, 1].
-    """
-
+    """Lee una tabla GMT CPT RGB y devuelve nodos y colores normalizados."""
     cpt_path = Path(path)
-
-    if not cpt_path.is_file():
-        raise FileNotFoundError(
-            f"No existe la tabla de colores CPT: {cpt_path}"
-        )
-
     samples: dict[float, tuple[float, float, float]] = {}
 
     for raw_line in cpt_path.read_text(
@@ -50,16 +40,11 @@ def _load_cpt(path: str) -> tuple[np.ndarray, np.ndarray]:
         errors="replace",
     ).splitlines():
         line = raw_line.strip()
-
         if not line or line.startswith("#"):
             continue
 
         parts = line.split()
-
-        if parts[0] in {"B", "F", "N"}:
-            continue
-
-        if len(parts) < 8:
+        if parts[0] in {"B", "F", "N"} or len(parts) < 8:
             continue
 
         try:
@@ -97,17 +82,9 @@ def apply_cpt(
     value_min: float,
     value_max: float,
 ) -> RGBArray:
-    """
-    Aplica un CPT indexado a valores físicos.
-
-    Los valores físicos se escalan linealmente al dominio numérico
-    definido dentro del archivo CPT.
-    """
-
+    """Aplica una tabla CPT a valores físicos dentro del rango indicado."""
     if value_max <= value_min:
-        raise ValueError(
-            "value_max debe ser mayor que value_min."
-        )
+        raise ValueError("value_max debe ser mayor que value_min.")
 
     data = np.asarray(values, dtype=np.float32)
     positions, colors = _load_cpt(str(cpt_path.resolve()))
@@ -115,7 +92,6 @@ def apply_cpt(
     normalized = (
         data - np.float32(value_min)
     ) / np.float32(value_max - value_min)
-
     cpt_values = (
         positions[0]
         + np.clip(normalized, 0.0, 1.0)
@@ -123,7 +99,6 @@ def apply_cpt(
     )
 
     rgb = np.empty(data.shape + (3,), dtype=np.float32)
-
     for component in range(3):
         rgb[..., component] = np.interp(
             cpt_values,
@@ -139,32 +114,16 @@ def enhance_ir_cpt(
     brightness_temperature_k: np.ndarray,
     config: Mapping[str, Any] | None = None,
 ) -> RGBArray:
-    """
-    Realza temperatura de brillo infrarroja usando IR4AVHRR6.cpt.
-
-    La entrada del procesador está en Kelvin, pero el producto se
-    convierte y trabaja explícitamente en grados Celsius.
-    """
-
+    """Realza temperatura de brillo infrarroja mediante el CPT configurado."""
     settings = dict(config or {})
+    cpt_path = _resolve_cpt_path(settings)
 
-    cpt_path = Path(
-        settings.get("cpt_path")
-        or _default_cpt_path()
-    )
-
-    # Conversión obligatoria para el producto final.
     temperature_c = (
         np.asarray(brightness_temperature_k, dtype=np.float32)
         - np.float32(273.15)
     )
-
-    minimum_c = float(
-        settings.get("temperature_min_c", -103.0)
-    )
-    maximum_c = float(
-        settings.get("temperature_max_c", 84.0)
-    )
+    minimum_c = float(settings.get("temperature_min_c", -103.0))
+    maximum_c = float(settings.get("temperature_max_c", 84.0))
 
     return apply_cpt(
         temperature_c,
@@ -180,8 +139,7 @@ def enhance_single_channel(
     variant: str = "standard",
     config: Mapping[str, Any] | None = None,
 ) -> RGBArray:
-    """Selecciona el realce correspondiente al canal ABI."""
-
+    """Selecciona y aplica el realce configurado para un canal ABI."""
     settings = dict(config or {})
     enhancement = str(
         settings.get("enhancement", "automatic")
