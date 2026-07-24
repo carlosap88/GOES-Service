@@ -9,6 +9,7 @@ from typing import Any, Mapping
 import numpy as np
 from PIL import Image, ImageOps
 
+from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.boundaries import apply_boundaries
@@ -227,7 +228,7 @@ class SingleChannelProduct(BaseProduct):
         files = _files_by_channel(scan)
         if channel not in files:
             available = ", ".join(f"C{value:02d}" for value in sorted(files)) or "ninguno"
-            raise ValueError(
+            raise MissingProductInputError(
                 f"El escaneo {scan.scan_id} no contiene C{channel:02d}. "
                 f"Canales disponibles: {available}."
             )
