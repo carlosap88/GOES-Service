@@ -80,8 +80,8 @@ products:
     interpretation_legend:
       enabled: true
       image: assets/legends/simple_water_vapor/interpretation_rgb.png
-      position: top_right
-      width_percent: 15
+      position: bottom_right
+      width_percent: 20
       padding_fraction: 0.012
       opacity: 1.0
 
