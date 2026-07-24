@@ -8,9 +8,13 @@ from goes_service.products.single_channel.product import SingleChannelProduct
 
 
 class Band09AltProduct(SingleChannelProduct):
-    """Genera la banda ABI 09 con la paleta alternativa gris-azul."""
+    """Genera ABI C09 con el realce alternativo gris-azul dedicado."""
 
     name = "band09_alt"
+
+    _CPT_RELATIVE_PATH = Path("assets/colortables/BAND09_ALT.cpt")
+    _TEMPERATURE_MIN_C = -90.0
+    _TEMPERATURE_MAX_C = 0.0
 
     def __init__(self, project_root: Path, output_root: Path) -> None:
         super().__init__(project_root=project_root, output_root=output_root)
@@ -22,10 +26,31 @@ class Band09AltProduct(SingleChannelProduct):
         *,
         dry_run: bool = False,
     ) -> ProductResult:
+        """Fuerza la configuración operacional propia de BAND09_ALT.
+
+        La paleta y el rango térmico se asignan explícitamente para impedir que
+        una configuración heredada de ``band09`` o del grupo de vapor de agua
+        reemplace accidentalmente el realce alternativo.
+        """
+        cpt_path = (self.project_root / self._CPT_RELATIVE_PATH).resolve()
+        if not cpt_path.is_file():
+            raise FileNotFoundError(
+                "No existe la tabla de colores requerida por BAND09_ALT: "
+                f"{cpt_path}"
+            )
+
         settings = dict(config)
-        settings["channel"] = 9
-        settings["variant"] = "alternative"
-        settings.setdefault("product_id", "GOES_BAND09_ALT")
-        settings.setdefault("cpt_path", "assets/colortables/BAND09_ALT.cpt")
-        settings.setdefault("show_colorbar", True)
+        settings.update(
+            {
+                "channel": 9,
+                "variant": "alternative",
+                "enhancement": "cpt",
+                "product_id": "GOES_BAND09_ALT",
+                "cpt_path": str(cpt_path),
+                "temperature_min_c": self._TEMPERATURE_MIN_C,
+                "temperature_max_c": self._TEMPERATURE_MAX_C,
+                "show_colorbar": True,
+            }
+        )
+
         return super().process(scan, settings, dry_run=dry_run)
