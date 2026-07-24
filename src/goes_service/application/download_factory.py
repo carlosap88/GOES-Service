@@ -183,11 +183,14 @@ def build_native_download_provider(
 
     if isinstance(settings, Settings):
         storage_value = provider.get("storage_dir")
+        retention = _mapping(settings.section("retention"), "retention")
     else:
         storage_value = paths.get(
             "storage",
             provider.get("storage_dir"),
         )
+        root = _mapping(settings, "settings")
+        retention = _mapping(root.get("retention", {}), "retention")
 
     storage_dir = _optional_path(
         storage_value,
@@ -236,6 +239,9 @@ def build_native_download_provider(
                 "max_retries",
                 provider.get("retries", 5),
             )
+        ),
+        netcdf_retention_scans=int(
+            retention.get("netcdf_scans", 8)
         ),
     )
 
