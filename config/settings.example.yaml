@@ -109,6 +109,9 @@ publishers:
     destination: ./data/published
 
 retention:
+  enabled: true
+  # Conserva los .nc de los últimos N escaneos. Los PNG no se eliminan.
+  netcdf_scans: 8
   input_days: 3
   output_days: 30
   temp_hours: 24
