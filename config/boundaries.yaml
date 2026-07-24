@@ -35,10 +35,10 @@ boundaries:
       linewidth: 0.8
       linestyle: solid
 
-    # El código garantiza gold, línea sólida y grosor mínimo 0.9.
+    # Línea departamental de alta visibilidad, siempre sobre las demás capas.
     state:
       edgecolor: gold
-      linewidth: 1.0
+      linewidth: 1.4
       linestyle: solid
 
     province:
