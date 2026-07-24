@@ -10,15 +10,43 @@ import numpy as np
 RGBArray = np.ndarray
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _DEFAULT_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
+_BAND09_ALT_PRODUCT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
+_BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
+_BAND09_ALT_MIN_C = -90.0
+_BAND09_ALT_MAX_C = 0.0
+
+
+def _normalized_product_id(config: Mapping[str, Any]) -> str:
+    """Devuelve el identificador operacional normalizado del producto."""
+    return str(
+        config.get("product_id")
+        or config.get("_product_id")
+        or ""
+    ).strip().upper()
+
+
+def _is_band09_alt(config: Mapping[str, Any]) -> bool:
+    """Identifica de forma inequívoca el producto alternativo del canal 09."""
+    return _normalized_product_id(config) in _BAND09_ALT_PRODUCT_IDS
 
 
 def _resolve_cpt_path(config: Mapping[str, Any]) -> Path:
-    """Resuelve el CPT configurado de forma independiente al directorio actual.
+    """Resuelve el CPT efectivo sin depender del directorio de ejecución.
 
-    Las rutas relativas se interpretan desde la raíz del proyecto, no desde el
-    directorio desde el que se inició Python, systemd, cron o el operador.
+    ``GOES_CH09_ALT`` y ``GOES_BAND09_ALT`` constituyen productos operacionales
+    con paleta propia. El renderer común protege esa invariancia y evita que una
+    configuración heredada del grupo de vapor de agua sustituya accidentalmente
+    ``BAND09_ALT.cpt`` por ``SVGAWVX_TEMP.cpt``.
+
+    Para los demás productos se respeta primero ``config['cpt_path']`` y, cuando
+    no existe, se utiliza la paleta infrarroja predeterminada.
     """
-    configured = config.get("cpt_path") or _DEFAULT_CPT
+    configured = (
+        _BAND09_ALT_CPT
+        if _is_band09_alt(config)
+        else config.get("cpt_path") or _DEFAULT_CPT
+    )
+
     path = Path(str(configured)).expanduser()
     if not path.is_absolute():
         path = _PROJECT_ROOT / path
@@ -122,8 +150,13 @@ def enhance_ir_cpt(
         np.asarray(brightness_temperature_k, dtype=np.float32)
         - np.float32(273.15)
     )
-    minimum_c = float(settings.get("temperature_min_c", -103.0))
-    maximum_c = float(settings.get("temperature_max_c", 84.0))
+
+    if _is_band09_alt(settings):
+        minimum_c = _BAND09_ALT_MIN_C
+        maximum_c = _BAND09_ALT_MAX_C
+    else:
+        minimum_c = float(settings.get("temperature_min_c", -103.0))
+        maximum_c = float(settings.get("temperature_max_c", 84.0))
 
     return apply_cpt(
         temperature_c,
