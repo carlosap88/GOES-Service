@@ -16,6 +16,8 @@ from goes_service.workflow.markers import MarkerStore
 
 log = logging.getLogger(__name__)
 
+_BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
+
 _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
     "GOES_MANIFEST": {"product_name": "manifest", "plugin_name": "manifest"},
     "GOES_TRUECOLOR": {"product_name": "truecolor", "plugin_name": "truecolor"},
@@ -23,6 +25,7 @@ _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
         "product_name": "simple_water_vapor",
         "plugin_name": "simple_water_vapor",
     },
+    "GOES_BANDS": {"product_name": "bands", "plugin_name": "bands"},
 }
 
 
@@ -71,8 +74,20 @@ class ProcessingService:
 
     @classmethod
     def _product_definition(cls, request: dict[str, Any]) -> dict[str, Any]:
-        """Traduce el producto externo al producto interno."""
+        """Traduce el producto externo al producto interno.
+
+        Los productos especializados se resuelven antes del catálogo genérico de
+        canales para que conserven su configuración científica, paleta y leyenda.
+        """
         external_id = cls._external_product_id(request)
+
+        if external_id in _BAND09_ALT_IDS:
+            return {
+                "external_id": external_id,
+                "product_name": "band09_alt",
+                "plugin_name": "band09_alt",
+                "overrides": {"product_id": "GOES_CH09_ALT"},
+            }
 
         if is_single_channel_product(external_id):
             definition = get_channel_definition(external_id)
