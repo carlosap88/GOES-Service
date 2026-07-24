@@ -4,6 +4,7 @@ import logging
 
 from goes_service.download import Downloader
 from goes_service.download.config import DownloadConfig
+from goes_service.download.retention import NetcdfRetentionCleaner
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,18 @@ class NativeDownloadProvider:
             config=self.config,
             logger=self.logger,
         ).run()
+
+        deleted_files, cleaned_scans = NetcdfRetentionCleaner(
+            self.config,
+            self.logger,
+        ).clean()
+        self.logger.info(
+            "Retención NetCDF finalizada: conservar=%d, escaneos limpiados=%d, "
+            "archivos eliminados=%d.",
+            self.config.netcdf_retention_scans,
+            cleaned_scans,
+            deleted_files,
+        )
 
         if exit_code:
             self.logger.warning(
