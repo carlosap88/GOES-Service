@@ -31,7 +31,9 @@ provider:
       code: G19
       bucket: noaa-goes19
 
-  required_channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 15]
+  # Descargar el conjunto ABI completo para que todos los productos
+  # individuales y multispectrales dispongan de C01-C16.
+  required_channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
   strict_complete: true
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
@@ -70,8 +72,12 @@ products:
     output_subdir: band09_alt
     channel: 9
     variant: alternative
-    product_id: GOES_BAND09_ALT
+    product_id: GOES_CH09_ALT
     cpt_path: assets/colortables/BAND09_ALT.cpt
+    temperature_min_c: -103.15
+    temperature_max_c: 56.85
+    colorbar_unit: K
+    colorbar_ticks_k: [330, 320, 310, 300, 290, 280, 270, 260, 250, 240, 235, 230, 210, 190, 170]
     show_boundaries: true
     show_colorbar: true
 
