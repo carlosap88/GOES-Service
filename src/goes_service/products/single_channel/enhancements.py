@@ -10,6 +10,8 @@ import numpy as np
 RGBArray = np.ndarray
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _DEFAULT_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
+_WATER_VAPOR_CPT = Path("assets/colortables/SVGAWVX_TEMP.cpt")
+_WATER_VAPOR_CHANNELS = frozenset({8, 9, 10})
 _BAND09_ALT_PRODUCT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 _BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
 _BAND09_ALT_MIN_C = -90.0
@@ -25,27 +27,47 @@ def _normalized_product_id(config: Mapping[str, Any]) -> str:
     ).strip().upper()
 
 
+def _configured_channel(config: Mapping[str, Any]) -> int | None:
+    """Obtiene el canal ABI configurado sin ocultar errores de configuración."""
+    value = config.get("channel")
+    if value is None:
+        return None
+    try:
+        channel = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Canal ABI inválido para seleccionar CPT: {value!r}.") from exc
+    if not 1 <= channel <= 16:
+        raise ValueError(f"El canal ABI debe estar entre 1 y 16: {channel}.")
+    return channel
+
+
 def _is_band09_alt(config: Mapping[str, Any]) -> bool:
     """Identifica de forma inequívoca el producto alternativo del canal 09."""
     return _normalized_product_id(config) in _BAND09_ALT_PRODUCT_IDS
 
 
+def _default_cpt_for(config: Mapping[str, Any]) -> Path:
+    """Selecciona la paleta científica predeterminada según el canal ABI."""
+    channel = _configured_channel(config)
+    if channel in _WATER_VAPOR_CHANNELS:
+        return _WATER_VAPOR_CPT
+    return _DEFAULT_CPT
+
+
 def _resolve_cpt_path(config: Mapping[str, Any]) -> Path:
     """Resuelve el CPT efectivo sin depender del directorio de ejecución.
 
-    ``GOES_CH09_ALT`` y ``GOES_BAND09_ALT`` constituyen productos operacionales
-    con paleta propia. El renderer común protege esa invariancia y evita que una
-    configuración heredada del grupo de vapor de agua sustituya accidentalmente
-    ``BAND09_ALT.cpt`` por ``SVGAWVX_TEMP.cpt``.
+    Reglas de precedencia:
 
-    Para los demás productos se respeta primero ``config['cpt_path']`` y, cuando
-    no existe, se utiliza la paleta infrarroja predeterminada.
+    1. ``GOES_CH09_ALT`` conserva siempre ``BAND09_ALT.cpt``.
+    2. Una ruta ``cpt_path`` explícita se respeta para productos normales.
+    3. Los canales ABI 08, 09 y 10 usan ``SVGAWVX_TEMP.cpt``.
+    4. Los demás canales térmicos usan ``IR4AVHRR6.cpt``.
     """
-    configured = (
-        _BAND09_ALT_CPT
-        if _is_band09_alt(config)
-        else config.get("cpt_path") or _DEFAULT_CPT
-    )
+    if _is_band09_alt(config):
+        configured: Any = _BAND09_ALT_CPT
+    else:
+        configured = config.get("cpt_path") or _default_cpt_for(config)
 
     path = Path(str(configured)).expanduser()
     if not path.is_absolute():
@@ -174,6 +196,7 @@ def enhance_single_channel(
 ) -> RGBArray:
     """Selecciona y aplica el realce configurado para un canal ABI."""
     settings = dict(config or {})
+    settings.setdefault("channel", channel)
     enhancement = str(
         settings.get("enhancement", "automatic")
     ).strip().lower()
@@ -183,6 +206,8 @@ def enhance_single_channel(
         "cpt",
         "ir4avhrr6",
         "mcidas_ir",
+        "svgawvx_temp",
+        "water_vapor",
     }:
         return enhance_ir_cpt(array, settings)
 
