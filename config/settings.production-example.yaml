@@ -65,6 +65,13 @@ products:
     boundary_level: automatic
     boundary_country: peru
     show_colorbar: false
+    interpretation_legend:
+      enabled: true
+      image: assets/legends/simple_water_vapor/interpretation_rgb.png
+      position: bottom_right
+      width_percent: 20
+      padding_fraction: 0.012
+      opacity: 1.0
     channel_ranges_c:
       "13": {minimum: -70.86, maximum: 5.81}
       "8": {minimum: -58.49, maximum: -30.48}
