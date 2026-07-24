@@ -30,11 +30,14 @@ _DEFAULT_LEGEND_PATH = (
 
 
 def _channel_from_name(path: Path) -> int | None:
+    """Extrae el canal ABI desde nombres NOAA como ``...-M6C13_G19_...``."""
     name = path.name.upper()
-    match = re.search(r"(?:^|_)M\dC(\d{2})(?:_|\.)", name)
+
+    match = re.search(r"(?:^|[-_])M\d+C(\d{2})(?=[_.-])", name)
     if match:
         return int(match.group(1))
-    match = re.search(r"(?:^|_)C(\d{2})(?:_|\.)", name)
+
+    match = re.search(r"(?:^|[-_])C(\d{2})(?=[_.-])", name)
     return int(match.group(1)) if match else None
 
 
@@ -182,9 +185,11 @@ class SimpleWaterVaporProduct(BaseProduct):
         files = _files_by_channel(scan)
         missing = [channel for channel in _REQUIRED_CHANNELS if channel not in files]
         if missing:
+            available = ", ".join(f"B{channel:02d}" for channel in sorted(files)) or "ninguno"
             raise ValueError(
                 "Simple Water Vapor RGB requiere B08, B10 y B13; "
-                f"faltan: {', '.join(f'B{channel:02d}' for channel in missing)}"
+                f"faltan: {', '.join(f'B{channel:02d}' for channel in missing)}. "
+                f"Canales detectados: {available}."
             )
 
         product_id = _safe_component(
@@ -223,7 +228,6 @@ class SimpleWaterVaporProduct(BaseProduct):
         pixels = np.rint(rgb * 255.0).astype(np.uint8)
         image = Image.fromarray(pixels, mode="RGB")
 
-        # Producto RGB categórico: no se aplica colorbar térmico continuo.
         render_config = dict(config)
         render_config["show_colorbar"] = False
         image = apply_boundaries(image, domain, self.project_root, render_config)
