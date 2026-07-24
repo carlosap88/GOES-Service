@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -70,8 +69,8 @@ def _print_processing_summary(results, elapsed: float) -> int:
         elif result.status == RunStatus.FAILED:
             failed += 1
 
-        duration = float(getattr(result, "duration_seconds", 0.0) or 0.0)
-        print(f"[{index}/{len(results)}] {symbol} {result.product_name} · {label} · {duration:.2f} s")
+        duration = float(result.duration_seconds or 0.0)
+        print(f"[{index}/{len(results)}] {symbol} {result.product} · {label} · {duration:.2f} s")
         print(f"    Escaneo: {result.scan_id}")
         if result.message:
             print(f"    Detalle : {result.message}")
