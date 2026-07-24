@@ -9,6 +9,7 @@ from typing import Any, Mapping
 import numpy as np
 from PIL import Image
 
+from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.boundaries import apply_boundaries
@@ -160,7 +161,12 @@ class TrueColorProduct(BaseProduct):
         files = _files_by_channel(scan)
         missing = [channel for channel in (1, 2, 3) if channel not in files]
         if missing:
-            raise ValueError(f"TrueColor requiere C01, C02 y C03; faltan: {missing}")
+            available = ", ".join(f"C{channel:02d}" for channel in sorted(files)) or "ninguno"
+            raise MissingProductInputError(
+                "TrueColor requiere C01, C02 y C03; "
+                f"faltan: {', '.join(f'C{channel:02d}' for channel in missing)}. "
+                f"Canales disponibles: {available}."
+            )
 
         product_id = _safe_component(
             config.get("product_id") or config.get("_product_id") or "GOES_TRUECOLOR",
