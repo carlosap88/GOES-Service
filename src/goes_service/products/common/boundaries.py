@@ -10,6 +10,7 @@ import yaml
 matplotlib.use("Agg")
 
 import cartopy.crs as ccrs
+import cartopy.feature as cfeature
 import matplotlib.pyplot as plt
 import numpy as np
 from cartopy.io.shapereader import Reader
@@ -20,9 +21,8 @@ from PIL import Image
 LOGGER = logging.getLogger(__name__)
 
 _LEVELS = ("coastline", "country", "state", "province", "district")
+_LOCAL_LEVELS = ("state", "province", "district")
 _LEVEL_ALIASES = {
-    "coastline": ("coastline", "coastlines", "continental", "costa", "costas"),
-    "country": ("country", "countries", "pais", "paises", "national"),
     "state": (
         "state", "states", "admin_1", "admin1", "department", "departments",
         "departamento", "departamentos",
@@ -36,12 +36,27 @@ _LEVEL_ALIASES = {
 }
 
 _DEFAULT_STYLES: dict[str, dict[str, Any]] = {
-    "coastline": {"edgecolor": "white", "linewidth": 1.1, "linestyle": "solid"},
-    "country": {"edgecolor": "white", "linewidth": 0.9, "linestyle": "solid"},
-    "state": {"edgecolor": "gold", "linewidth": 0.65, "linestyle": "solid"},
-    "province": {"edgecolor": "white", "linewidth": 0.4, "linestyle": "solid"},
-    "district": {"edgecolor": "white", "linewidth": 0.25, "linestyle": "dotted"},
+    "coastline": {"edgecolor": "white", "linewidth": 0.9, "linestyle": "solid"},
+    "country": {"edgecolor": "white", "linewidth": 0.8, "linestyle": "solid"},
+    "state": {"edgecolor": "gold", "linewidth": 1.0, "linestyle": "solid"},
+    "province": {"edgecolor": "white", "linewidth": 0.30, "linestyle": "solid"},
+    "district": {"edgecolor": "white", "linewidth": 0.15, "linestyle": "dotted"},
 }
+
+# El límite departamental siempre se dibuja por encima de las demás capas.
+_LAYER_ZORDER = {
+    "district": 20,
+    "province": 30,
+    "coastline": 40,
+    "country": 50,
+    "state": 100,
+}
+
+_NATURAL_EARTH_SCALE_BY_SPAN = (
+    (8.0, "10m"),
+    (30.0, "50m"),
+    (float("inf"), "110m"),
+)
 
 
 def _as_bool(value: Any, default: bool = True) -> bool:
@@ -73,7 +88,7 @@ def _boundary_config(project_root: Path, config: Mapping[str, Any]) -> dict[str,
     inline = config.get("boundaries")
     if isinstance(inline, Mapping):
         for key, value in inline.items():
-            if key in {"styles", "paths"} and isinstance(value, Mapping):
+            if key in {"styles", "paths", "natural_earth"} and isinstance(value, Mapping):
                 merged = dict(result.get(key, {}))
                 merged.update(value)
                 result[key] = merged
@@ -93,7 +108,7 @@ def select_boundary_levels(
 
     hierarchy = {
         "none": (),
-        "continental": ("coastline",),
+        "continental": ("coastline", "country"),
         "coastline": ("coastline",),
         "country": ("coastline", "country"),
         "state": ("coastline", "country", "state"),
@@ -114,8 +129,8 @@ def select_boundary_levels(
     if span > 15.0:
         return "coastline", "country", "state"
     if span > 5.0:
-        return "country", "state", "province"
-    return "state", "province", "district"
+        return "coastline", "country", "state", "province"
+    return "coastline", "country", "state", "province", "district"
 
 
 def _country_id(boundaries: Mapping[str, Any], config: Mapping[str, Any]) -> str:
@@ -152,6 +167,9 @@ def _discover_paths(
     boundaries: Mapping[str, Any],
     config: Mapping[str, Any],
 ) -> list[Path]:
+    if level not in _LOCAL_LEVELS:
+        return []
+
     configured = boundaries.get("paths", config.get("boundary_paths", {}))
     if isinstance(configured, Mapping):
         for alias in _LEVEL_ALIASES[level]:
@@ -184,8 +202,79 @@ def _style(
     styles = boundaries.get("styles", config.get("boundary_styles", {}))
     if isinstance(styles, Mapping) and isinstance(styles.get(level), Mapping):
         result.update(styles[level])
+
+    # Reglas operacionales obligatorias para asegurar legibilidad.
+    if level == "state":
+        result["edgecolor"] = "gold"
+        result["linewidth"] = max(0.9, float(result.get("linewidth", 1.0)))
+        result["linestyle"] = "solid"
+
     result["facecolor"] = "none"
     return result
+
+
+def _natural_earth_scale(domain: Sequence[float], boundaries: Mapping[str, Any]) -> str:
+    configured = boundaries.get("natural_earth", {})
+    if isinstance(configured, Mapping) and configured.get("scale"):
+        scale = str(configured["scale"]).strip()
+        if scale in {"10m", "50m", "110m"}:
+            return scale
+
+    west, south, east, north = (float(value) for value in domain)
+    span = max(east - west, north - south)
+    for maximum_span, scale in _NATURAL_EARTH_SCALE_BY_SPAN:
+        if span <= maximum_span:
+            return scale
+    return "110m"
+
+
+def _add_natural_earth_layers(
+    axis,
+    levels: Sequence[str],
+    domain: Sequence[float],
+    boundaries: Mapping[str, Any],
+    config: Mapping[str, Any],
+) -> int:
+    natural_earth = boundaries.get("natural_earth", {})
+    if isinstance(natural_earth, Mapping) and not _as_bool(natural_earth.get("enabled", True)):
+        return 0
+
+    scale = _natural_earth_scale(domain, boundaries)
+    loaded = 0
+
+    try:
+        if "coastline" in levels:
+            style = _style("coastline", boundaries, config)
+            axis.add_feature(
+                cfeature.COASTLINE.with_scale(scale),
+                edgecolor=style["edgecolor"],
+                linewidth=style["linewidth"],
+                linestyle=style["linestyle"],
+                facecolor="none",
+                zorder=_LAYER_ZORDER["coastline"],
+            )
+            loaded += 1
+
+        if "country" in levels:
+            style = _style("country", boundaries, config)
+            axis.add_feature(
+                cfeature.BORDERS.with_scale(scale),
+                edgecolor=style["edgecolor"],
+                linewidth=style["linewidth"],
+                linestyle=style["linestyle"],
+                facecolor="none",
+                zorder=_LAYER_ZORDER["country"],
+            )
+            loaded += 1
+    except Exception as exc:
+        LOGGER.warning(
+            "No se pudieron cargar límites Natural Earth de Cartopy (%s): %s. "
+            "Precargue la caché de Cartopy para ejecución sin internet.",
+            scale,
+            exc,
+        )
+
+    return loaded
 
 
 def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
@@ -219,12 +308,53 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
     return LinearSegmentedColormap.from_list(path.stem, stops, N=256)
 
 
+def _nice_tick_interval(raw_interval: float) -> float:
+    choices = np.asarray((2.0, 5.0, 10.0, 20.0, 25.0, 50.0), dtype=np.float64)
+    return float(choices[np.argmin(np.abs(choices - raw_interval))])
+
+
+def _colorbar_metrics(
+    width: int,
+    height: int,
+    value_min: float,
+    value_max: float,
+    colorbar_config: Mapping[str, Any],
+    config: Mapping[str, Any],
+) -> tuple[float, int, float]:
+    short_side = max(1, min(width, height))
+    label_size = float(
+        colorbar_config.get(
+            "label_size",
+            np.clip(short_side / 75.0, 9.0, 16.0),
+        )
+    )
+
+    explicit_interval = colorbar_config.get(
+        "tick_interval",
+        config.get("colorbar_tick_interval"),
+    )
+    if explicit_interval is not None:
+        interval = float(explicit_interval)
+    else:
+        target_ticks = int(np.clip(width / max(80.0, label_size * 7.0), 7, 19))
+        raw_interval = (value_max - value_min) / max(target_ticks - 1, 1)
+        interval = _nice_tick_interval(raw_interval)
+
+    bar_height = int(
+        max(
+            48,
+            round(label_size * float(colorbar_config.get("height_factor", 4.2))),
+        )
+    )
+    return label_size, bar_height, interval
+
+
 def _apply_raster_colorbar(
     image: Image.Image,
     project_root: Path,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    """Añade la escala física del raster; no representa capas vectoriales."""
+    """Añade una escala física horizontal del raster de extremo a extremo."""
     enabled = config.get("show_colorbar", config.get("colorbar", True))
     if isinstance(enabled, Mapping):
         colorbar_config: Mapping[str, Any] = enabled
@@ -251,22 +381,25 @@ def _apply_raster_colorbar(
         LOGGER.warning("No se pudo crear la escala: CPT inexistente %s", cpt_path)
         return image
 
-    value_min = float(
-        colorbar_config.get("minimum", config.get("temperature_min_c", -103.0))
-    )
-    value_max = float(
-        colorbar_config.get("maximum", config.get("temperature_max_c", 84.0))
-    )
-    interval = float(
-        colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0))
-    )
-    if value_max <= value_min or interval <= 0:
-        LOGGER.warning("Configuración inválida de colorbar: min=%s max=%s interval=%s", value_min, value_max, interval)
+    value_min = float(colorbar_config.get("minimum", config.get("temperature_min_c", -103.0)))
+    value_max = float(colorbar_config.get("maximum", config.get("temperature_max_c", 84.0)))
+    if value_max <= value_min:
+        LOGGER.warning("Configuración inválida de colorbar: min=%s max=%s", value_min, value_max)
         return image
 
     width, height = image.size
-    dpi = 100.0
-    bar_height = max(34, int(round(height * float(colorbar_config.get("height_fraction", 0.038)))))
+    label_size, bar_height, interval = _colorbar_metrics(
+        width,
+        height,
+        value_min,
+        value_max,
+        colorbar_config,
+        config,
+    )
+    if interval <= 0:
+        LOGGER.warning("Intervalo inválido de colorbar: %s", interval)
+        return image
+
     cmap = _cpt_colormap(cpt_path)
     norm = Normalize(vmin=value_min, vmax=value_max, clip=True)
     mappable = ScalarMappable(norm=norm, cmap=cmap)
@@ -276,6 +409,7 @@ def _apply_raster_colorbar(
     ticks = np.arange(first_tick, value_max + interval * 0.25, interval)
     ticks = ticks[ticks <= value_max + 1e-9]
 
+    dpi = 100.0
     figure = plt.figure(
         figsize=(width / dpi, bar_height / dpi),
         dpi=dpi,
@@ -283,7 +417,8 @@ def _apply_raster_colorbar(
         facecolor="black",
     )
     try:
-        cax = figure.add_axes((0.0, 0.0, 1.0, 0.48))
+        # La barra ocupa todo el ancho disponible, dejando espacio vertical para etiquetas.
+        cax = figure.add_axes((0.0, 0.05, 1.0, 0.44))
         colorbar = figure.colorbar(
             mappable,
             cax=cax,
@@ -297,8 +432,8 @@ def _apply_raster_colorbar(
             colors="white",
             width=0,
             length=0,
-            pad=1,
-            labelsize=max(7.0, min(12.0, width / 115.0)),
+            pad=max(1.0, label_size * 0.08),
+            labelsize=label_size,
         )
         colorbar.ax.set_facecolor("black")
         figure.canvas.draw()
@@ -318,7 +453,7 @@ def apply_boundaries(
     project_root: Path,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    """Superpone límites administrativos y la escala física del raster."""
+    """Superpone límites geográficos y la escala física del raster."""
     project_root = Path(project_root)
     boundaries = _boundary_config(project_root, config)
     enabled = boundaries.get("enabled", config.get("show_boundaries", True))
@@ -347,9 +482,14 @@ def apply_boundaries(
                 zorder=0,
             )
 
-            loaded = 0
+            loaded = _add_natural_earth_layers(axis, levels, domain, boundaries, config)
             try:
-                for zorder, level in enumerate(levels, start=10):
+                # Se dibujan capas locales por prioridad explícita, no por orden accidental.
+                local_levels = sorted(
+                    (level for level in levels if level in _LOCAL_LEVELS),
+                    key=lambda level: _LAYER_ZORDER[level],
+                )
+                for level in local_levels:
                     paths = _discover_paths(level, project_root, boundaries, config)
                     if not paths:
                         LOGGER.warning("No se encontraron shapefiles para boundary level=%s", level)
@@ -364,7 +504,7 @@ def apply_boundaries(
                             axis.add_geometries(
                                 geometries,
                                 crs=ccrs.PlateCarree(),
-                                zorder=zorder,
+                                zorder=_LAYER_ZORDER[level],
                                 **style,
                             )
                             loaded += 1
