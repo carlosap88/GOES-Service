@@ -28,6 +28,7 @@ class ProductRegistry:
             "single_channel": self._build_single_channel,
             "simple_water_vapor": self._build_simple_water_vapor,
             "band09_alt": self._build_band09_alt,
+            "bands": self._build_bands,
         }
 
     def _build_truecolor(self):
@@ -58,6 +59,14 @@ class ProductRegistry:
         from .band09_alt.product import Band09AltProduct
 
         return Band09AltProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def _build_bands(self):
+        from .bands.product import BandsProduct
+
+        return BandsProduct(
             project_root=self.project_root,
             output_root=self.output_root,
         )
