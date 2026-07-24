@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Callable
 
 import boto3
 from botocore import UNSIGNED
@@ -49,5 +49,18 @@ class NoaaS3Client:
                 self.logger.warning("No se pudo consultar %s en %s: %s", satellite.name, prefix, error)
         return files
 
-    def download_file(self, bucket: str, key: str, filename: str) -> None:
-        self.client.download_file(Bucket=bucket, Key=key, Filename=filename)
+    def download_file(
+        self,
+        bucket: str,
+        key: str,
+        filename: str,
+        callback: Callable[[int], None] | None = None,
+    ) -> None:
+        """Descarga un objeto S3 y reporta los bytes transferidos opcionalmente."""
+
+        self.client.download_file(
+            Bucket=bucket,
+            Key=key,
+            Filename=filename,
+            Callback=callback,
+        )
