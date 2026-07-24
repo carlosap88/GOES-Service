@@ -9,6 +9,7 @@ from typing import Any, Mapping
 import numpy as np
 from PIL import Image
 
+from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.boundaries import apply_boundaries
@@ -186,7 +187,7 @@ class SimpleWaterVaporProduct(BaseProduct):
         missing = [channel for channel in _REQUIRED_CHANNELS if channel not in files]
         if missing:
             available = ", ".join(f"B{channel:02d}" for channel in sorted(files)) or "ninguno"
-            raise ValueError(
+            raise MissingProductInputError(
                 "Simple Water Vapor RGB requiere B08, B10 y B13; "
                 f"faltan: {', '.join(f'B{channel:02d}' for channel in missing)}. "
                 f"Canales detectados: {available}."
@@ -216,31 +217,27 @@ class SimpleWaterVaporProduct(BaseProduct):
 
         domain = _domain(config)
         resolution = float(config.get("resolution", config.get("resolution_km", 2.0)))
-        if resolution <= 0:
-            raise ValueError("La resolución debe ser mayor que cero.")
-
         projection = read_projection(files[13])
         band13 = remap_brightness_temperature(files[13], domain, resolution, projection)
         band08 = remap_brightness_temperature(files[8], domain, resolution, projection)
         band10 = remap_brightness_temperature(files[10], domain, resolution, projection)
 
         rgb = compose_simple_water_vapor(band13, band08, band10, config)
-        pixels = np.rint(rgb * 255.0).astype(np.uint8)
-        image = Image.fromarray(pixels, mode="RGB")
+        image = Image.fromarray(np.rint(rgb * 255.0).astype(np.uint8), mode="RGB")
+        image = apply_boundaries(image, domain, self.project_root, config)
 
-        render_config = dict(config)
-        render_config["show_colorbar"] = False
-        image = apply_boundaries(image, domain, self.project_root, render_config)
-
-        legend_config = config.get("interpretation_legend", config.get("legend", {}))
-        if not isinstance(legend_config, Mapping):
-            legend_config = {"enabled": bool(legend_config)}
-        image = apply_image_overlay(
-            image,
-            self.project_root,
-            legend_config,
-            default_path=_DEFAULT_LEGEND_PATH,
-        )
+        overlay_config = config.get("legend", {})
+        if isinstance(overlay_config, Mapping) and bool(overlay_config.get("enabled", True)):
+            legend_path = Path(str(overlay_config.get("path", _DEFAULT_LEGEND_PATH)))
+            if not legend_path.is_absolute():
+                legend_path = self.project_root / legend_path
+            image = apply_image_overlay(
+                image,
+                legend_path,
+                position=str(overlay_config.get("position", "bottom-right")),
+                margin=int(overlay_config.get("margin", 16)),
+                scale=float(overlay_config.get("scale", 1.0)),
+            )
 
         _atomic_save(output, image)
         _atomic_copy(output, latest)
@@ -251,8 +248,8 @@ class SimpleWaterVaporProduct(BaseProduct):
             RunStatus.SUCCEEDED,
             outputs,
             (
-                f"{product_id}: Simple Water Vapor RGB generado con "
-                "B13/B08/B10; leyenda aplicada; latest.png actualizado"
+                f"{product_id}: Simple Water Vapor RGB generado con B13/B08/B10; "
+                "leyenda aplicada; latest.png actualizado"
             ),
             time.monotonic() - started,
         )
