@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
@@ -19,7 +19,7 @@ from goes_service.products.common.remap import (
     remap_reflectance,
 )
 
-from .enhancements import enhance_single_channel
+from .enhancements import enhance_reflective_cpt, enhance_single_channel
 
 
 def _channel_from_name(path: Path) -> int | None:
@@ -126,28 +126,6 @@ def _resolution(config: Mapping[str, Any]) -> float:
     return value
 
 
-def _normalize(
-    array: np.ndarray,
-    percentile_low: float,
-    percentile_high: float,
-) -> np.ndarray:
-    valid = array[np.isfinite(array)]
-    if valid.size == 0:
-        raise ValueError("El canal no contiene valores válidos.")
-
-    lower = float(np.nanpercentile(valid, percentile_low))
-    upper = float(np.nanpercentile(valid, percentile_high))
-    if not np.isfinite(lower) or not np.isfinite(upper) or upper <= lower:
-        lower = float(np.nanmin(valid))
-        upper = float(np.nanmax(valid))
-    if upper <= lower:
-        return np.zeros(array.shape, dtype=np.uint8)
-
-    scaled = (array - lower) / (upper - lower)
-    scaled = np.nan_to_num(scaled, nan=0.0, posinf=1.0, neginf=0.0)
-    return np.rint(np.clip(scaled, 0.0, 1.0) * 255.0).astype(np.uint8)
-
-
 def _atomic_save(path: Path, image: Image.Image) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".part")
@@ -165,19 +143,15 @@ def _atomic_copy(source: Path, destination: Path) -> None:
 
 def _reflective_image(
     reflectance: np.ndarray,
+    channel: int,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    low = float(config.get("percentile_low", 1.0))
-    high = float(config.get("percentile_high", 99.0))
-    if not 0 <= low < high <= 100:
-        raise ValueError("percentile_low/high deben cumplir 0 <= low < high <= 100.")
-    image = Image.fromarray(_normalize(reflectance, low, high), mode="L")
-    variant = str(config.get("variant", "standard")).strip().lower()
-    if variant == "alternative":
-        image = ImageOps.invert(image)
-    elif variant != "standard":
-        raise ValueError(f"Variante no soportada: {variant!r}.")
-    return image
+    """Realza ABI C01-C06 con Square Root Visible Enhancement.cpt."""
+    settings = dict(config)
+    settings.setdefault("channel", channel)
+    rgb = enhance_reflective_cpt(reflectance, settings)
+    pixels = np.rint(np.clip(rgb, 0.0, 1.0) * 255.0).astype(np.uint8)
+    return Image.fromarray(pixels, mode="RGB")
 
 
 def _thermal_image(
@@ -264,8 +238,8 @@ class SingleChannelProduct(BaseProduct):
 
         if channel <= 6:
             data = remap_reflectance(source, domain, resolution, projection)
-            image = _reflective_image(data, config)
-            physical_quantity = "reflectancia"
+            image = _reflective_image(data, channel, config)
+            physical_quantity = "reflectancia realzada con Square Root Visible"
         else:
             data = remap_brightness_temperature(source, domain, resolution, projection)
             image = _thermal_image(data, channel, config)
