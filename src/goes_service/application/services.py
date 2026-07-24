@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.products.registry import ProductRegistry
@@ -232,6 +233,25 @@ class ProcessingService:
                         external_id,
                         result.duration_seconds,
                     )
+                except RecoverableProductError as exc:
+                    result = ProductResult(
+                        run_name,
+                        scan.scan_id,
+                        RunStatus.SKIPPED,
+                        (),
+                        str(exc),
+                    )
+                    self.run_repo.save(result)
+                    results.append(result)
+                    log.warning(
+                        "Solicitud %s, producto %s y dominio %s omitidos para %s: %s",
+                        request.get("request_id", ""),
+                        external_id,
+                        domain.get("id", ""),
+                        scan.scan_id,
+                        exc,
+                    )
+                    continue
                 except Exception as exc:
                     failed = True
                     result = ProductResult(
