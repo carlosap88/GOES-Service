@@ -31,6 +31,7 @@ class DownloadConfig:
     connect_timeout: int = 20
     read_timeout: int = 180
     max_retries: int = 5
+    netcdf_retention_scans: int = 8
 
     @property
     def max_age_minutes(self) -> int:
@@ -50,6 +51,8 @@ class DownloadConfig:
             raise ValueError("hours_back debe ser >= 1")
         if self.max_scans_per_run < 1:
             raise ValueError("max_scans_per_run debe ser >= 1")
+        if self.netcdf_retention_scans < 1:
+            raise ValueError("netcdf_retention_scans debe ser >= 1")
         if not self.satellites:
             raise ValueError("Debe configurarse al menos un satélite")
 
