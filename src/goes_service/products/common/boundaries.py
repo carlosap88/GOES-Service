@@ -13,6 +13,8 @@ import cartopy.crs as ccrs
 import matplotlib.pyplot as plt
 import numpy as np
 from cartopy.io.shapereader import Reader
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import LinearSegmentedColormap, Normalize
 from PIL import Image
 
 LOGGER = logging.getLogger(__name__)
@@ -186,71 +188,194 @@ def _style(
     return result
 
 
+def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
+    samples: dict[float, tuple[float, float, float]] = {}
+    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if parts[0] in {"B", "F", "N"} or len(parts) < 8:
+            continue
+        try:
+            z1 = float(parts[0])
+            rgb1 = tuple(float(value) for value in parts[1:4])
+            z2 = float(parts[4])
+            rgb2 = tuple(float(value) for value in parts[5:8])
+        except ValueError:
+            continue
+        samples[z1] = rgb1
+        samples[z2] = rgb2
+
+    if len(samples) < 2:
+        raise ValueError(f"El CPT no contiene una paleta RGB válida: {path}")
+
+    positions = np.asarray(sorted(samples), dtype=np.float64)
+    colors = np.asarray([samples[value] for value in positions], dtype=np.float64)
+    if np.nanmax(colors) > 1.0:
+        colors /= 255.0
+    normalized = (positions - positions[0]) / (positions[-1] - positions[0])
+    stops = list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist()))
+    return LinearSegmentedColormap.from_list(path.stem, stops, N=256)
+
+
+def _apply_raster_colorbar(
+    image: Image.Image,
+    project_root: Path,
+    config: Mapping[str, Any],
+) -> Image.Image:
+    """Añade la escala física del raster; no representa capas vectoriales."""
+    enabled = config.get("show_colorbar", config.get("colorbar", True))
+    if isinstance(enabled, Mapping):
+        colorbar_config: Mapping[str, Any] = enabled
+        enabled = colorbar_config.get("enabled", True)
+    else:
+        colorbar_config = {}
+    if not _as_bool(enabled):
+        return image
+
+    try:
+        channel = int(config.get("channel"))
+    except (TypeError, ValueError):
+        return image
+    if channel < 7:
+        return image
+
+    configured_path = colorbar_config.get("cpt_path", config.get("cpt_path"))
+    cpt_path = Path(str(configured_path)).expanduser() if configured_path else (
+        project_root / "assets" / "colortables" / "IR4AVHRR6.cpt"
+    )
+    if not cpt_path.is_absolute():
+        cpt_path = project_root / cpt_path
+    if not cpt_path.is_file():
+        LOGGER.warning("No se pudo crear la escala: CPT inexistente %s", cpt_path)
+        return image
+
+    value_min = float(
+        colorbar_config.get("minimum", config.get("temperature_min_c", -103.0))
+    )
+    value_max = float(
+        colorbar_config.get("maximum", config.get("temperature_max_c", 84.0))
+    )
+    interval = float(
+        colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0))
+    )
+    if value_max <= value_min or interval <= 0:
+        LOGGER.warning("Configuración inválida de colorbar: min=%s max=%s interval=%s", value_min, value_max, interval)
+        return image
+
+    width, height = image.size
+    dpi = 100.0
+    bar_height = max(34, int(round(height * float(colorbar_config.get("height_fraction", 0.038)))))
+    cmap = _cpt_colormap(cpt_path)
+    norm = Normalize(vmin=value_min, vmax=value_max, clip=True)
+    mappable = ScalarMappable(norm=norm, cmap=cmap)
+    mappable.set_array([])
+
+    first_tick = np.ceil(value_min / interval) * interval
+    ticks = np.arange(first_tick, value_max + interval * 0.25, interval)
+    ticks = ticks[ticks <= value_max + 1e-9]
+
+    figure = plt.figure(
+        figsize=(width / dpi, bar_height / dpi),
+        dpi=dpi,
+        frameon=False,
+        facecolor="black",
+    )
+    try:
+        cax = figure.add_axes((0.0, 0.0, 1.0, 0.48))
+        colorbar = figure.colorbar(
+            mappable,
+            cax=cax,
+            orientation="horizontal",
+            ticks=ticks,
+        )
+        colorbar.outline.set_visible(False)
+        colorbar.ax.xaxis.set_ticks_position("top")
+        colorbar.ax.tick_params(
+            axis="x",
+            colors="white",
+            width=0,
+            length=0,
+            pad=1,
+            labelsize=max(7.0, min(12.0, width / 115.0)),
+        )
+        colorbar.ax.set_facecolor("black")
+        figure.canvas.draw()
+        rendered = np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8)
+        bar = Image.fromarray(rendered, mode="RGBA")
+    finally:
+        plt.close(figure)
+
+    result = image.convert("RGBA")
+    result.alpha_composite(bar, dest=(0, height - bar_height))
+    return result.convert("RGB")
+
+
 def apply_boundaries(
     image: Image.Image,
     domain: Sequence[float],
     project_root: Path,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    """Superpone límites administrativos locales sobre una imagen remapeada."""
+    """Superpone límites administrativos y la escala física del raster."""
     project_root = Path(project_root)
     boundaries = _boundary_config(project_root, config)
     enabled = boundaries.get("enabled", config.get("show_boundaries", True))
-    if not _as_bool(enabled):
-        return image
 
-    configured_level = boundaries.get("level", config.get("boundary_level", "automatic"))
-    levels = select_boundary_levels(domain, str(configured_level))
-    if not levels:
-        return image
+    rendered_image = image
+    if _as_bool(enabled):
+        configured_level = boundaries.get("level", config.get("boundary_level", "automatic"))
+        levels = select_boundary_levels(domain, str(configured_level))
 
-    width, height = image.size
-    dpi = 100.0
-    west, south, east, north = (float(value) for value in domain)
-    geo_extent = (west, east, south, north)
+        if levels:
+            width, height = image.size
+            dpi = 100.0
+            west, south, east, north = (float(value) for value in domain)
+            geo_extent = (west, east, south, north)
 
-    figure = plt.figure(figsize=(width / dpi, height / dpi), dpi=dpi, frameon=False)
-    axis = figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree())
-    axis.set_extent(geo_extent, crs=ccrs.PlateCarree())
-    axis.set_axis_off()
-    axis.imshow(
-        np.asarray(image.convert("RGB")),
-        origin="upper",
-        extent=geo_extent,
-        transform=ccrs.PlateCarree(),
-        interpolation="nearest",
-        zorder=0,
-    )
+            figure = plt.figure(figsize=(width / dpi, height / dpi), dpi=dpi, frameon=False)
+            axis = figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree())
+            axis.set_extent(geo_extent, crs=ccrs.PlateCarree())
+            axis.set_axis_off()
+            axis.imshow(
+                np.asarray(image.convert("RGB")),
+                origin="upper",
+                extent=geo_extent,
+                transform=ccrs.PlateCarree(),
+                interpolation="nearest",
+                zorder=0,
+            )
 
-    loaded = 0
-    try:
-        for zorder, level in enumerate(levels, start=10):
-            paths = _discover_paths(level, project_root, boundaries, config)
-            if not paths:
-                LOGGER.warning("No se encontraron shapefiles para boundary level=%s", level)
-                continue
-
-            style = _style(level, boundaries, config)
-            for path in paths:
-                try:
-                    geometries = list(Reader(str(path)).geometries())
-                    if not geometries:
+            loaded = 0
+            try:
+                for zorder, level in enumerate(levels, start=10):
+                    paths = _discover_paths(level, project_root, boundaries, config)
+                    if not paths:
+                        LOGGER.warning("No se encontraron shapefiles para boundary level=%s", level)
                         continue
-                    axis.add_geometries(
-                        geometries,
-                        crs=ccrs.PlateCarree(),
-                        zorder=zorder,
-                        **style,
-                    )
-                    loaded += 1
-                except Exception as exc:
-                    LOGGER.warning("No se pudo cargar %s: %s", path, exc)
 
-        if loaded == 0:
-            return image
+                    style = _style(level, boundaries, config)
+                    for path in paths:
+                        try:
+                            geometries = list(Reader(str(path)).geometries())
+                            if not geometries:
+                                continue
+                            axis.add_geometries(
+                                geometries,
+                                crs=ccrs.PlateCarree(),
+                                zorder=zorder,
+                                **style,
+                            )
+                            loaded += 1
+                        except Exception as exc:
+                            LOGGER.warning("No se pudo cargar %s: %s", path, exc)
 
-        figure.canvas.draw()
-        rendered = np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8)
-        return Image.fromarray(rendered[:, :, :3], mode="RGB")
-    finally:
-        plt.close(figure)
+                if loaded:
+                    figure.canvas.draw()
+                    rendered = np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8)
+                    rendered_image = Image.fromarray(rendered[:, :, :3], mode="RGB")
+            finally:
+                plt.close(figure)
+
+    return _apply_raster_colorbar(rendered_image, project_root, config)
