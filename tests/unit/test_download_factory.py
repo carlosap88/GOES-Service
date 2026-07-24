@@ -24,6 +24,9 @@ def test_build_native_download_provider(tmp_path):
                 }
             ],
         },
+        "retention": {
+            "netcdf_scans": 6,
+        },
     }
 
     provider = build_native_download_provider(settings)
@@ -31,3 +34,4 @@ def test_build_native_download_provider(tmp_path):
     assert provider.config.product == "ABI-L1b-RadF"
     assert provider.config.channels == (1, 2, 3)
     assert provider.config.satellites[0].code == "G19"
+    assert provider.config.netcdf_retention_scans == 6
