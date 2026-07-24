@@ -15,6 +15,7 @@ class Band09AltProduct(SingleChannelProduct):
     _CPT_RELATIVE_PATH = Path("assets/colortables/BAND09_ALT.cpt")
     _TEMPERATURE_MIN_C = -90.0
     _TEMPERATURE_MAX_C = 0.0
+    _TICK_INTERVAL_C = 10.0
 
     def __init__(self, project_root: Path, output_root: Path) -> None:
         super().__init__(project_root=project_root, output_root=output_root)
@@ -26,16 +27,16 @@ class Band09AltProduct(SingleChannelProduct):
         *,
         dry_run: bool = False,
     ) -> ProductResult:
-        """Fuerza la configuración operacional propia de BAND09_ALT.
+        """Fuerza la configuración científica propia de GOES_CH09_ALT.
 
-        La paleta y el rango térmico se asignan explícitamente para impedir que
-        una configuración heredada de ``band09`` o del grupo de vapor de agua
-        reemplace accidentalmente el realce alternativo.
+        La imagen y su colorbar comparten explícitamente CPT, rango térmico y
+        separación de marcas. Así, ninguna configuración heredada del canal 09
+        estándar o del grupo de vapor de agua puede sustituir la escala.
         """
         cpt_path = (self.project_root / self._CPT_RELATIVE_PATH).resolve()
         if not cpt_path.is_file():
             raise FileNotFoundError(
-                "No existe la tabla de colores requerida por BAND09_ALT: "
+                "No existe la tabla de colores requerida por GOES_CH09_ALT: "
                 f"{cpt_path}"
             )
 
@@ -45,11 +46,17 @@ class Band09AltProduct(SingleChannelProduct):
                 "channel": 9,
                 "variant": "alternative",
                 "enhancement": "cpt",
-                "product_id": "GOES_BAND09_ALT",
+                "product_id": "GOES_CH09_ALT",
                 "cpt_path": str(cpt_path),
                 "temperature_min_c": self._TEMPERATURE_MIN_C,
                 "temperature_max_c": self._TEMPERATURE_MAX_C,
-                "show_colorbar": True,
+                "show_colorbar": {
+                    "enabled": True,
+                    "cpt_path": str(cpt_path),
+                    "minimum": self._TEMPERATURE_MIN_C,
+                    "maximum": self._TEMPERATURE_MAX_C,
+                    "tick_interval": self._TICK_INTERVAL_C,
+                },
             }
         )
 
