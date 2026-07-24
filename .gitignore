@@ -24,6 +24,7 @@ data/temp/
 
 # SQLite
 *.sqlite3
+*.db
 
 # Testing
 .pytest_cache/
@@ -33,9 +34,11 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+
 # Datos satelitales descargados
 /data/input/G19/
 
+# Secrets
 secrets/
 *.credentials.json
 *service-account*.json
