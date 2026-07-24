@@ -40,7 +40,7 @@ class ProductRegistry:
         )
 
     def _build_single_channel(self):
-        from .abi_level1b.individual_bands import SingleChannelProduct
+        from .abi_bands import SingleChannelProduct
 
         return SingleChannelProduct(
             project_root=self.project_root,
@@ -58,7 +58,7 @@ class ProductRegistry:
         )
 
     def _build_band09_alt(self):
-        from .abi_level1b.individual_bands import Band09AltProduct
+        from .abi_bands import Band09AltProduct
 
         return Band09AltProduct(
             project_root=self.project_root,
