@@ -1,29 +1,21 @@
 boundaries:
   enabled: true
-  level: automatic
 
-  # Carpeta raíz para límites administrativos locales.
-  root: assets/boundaries
-  country_id: peru
+  # Todos los productos muestran costa, fronteras internacionales y límites
+  # administrativos de primer nivel (estados/provincias/departamentos).
+  level: state
 
-  # Costa y fronteras nacionales provienen de Natural Earth mediante Cartopy.
-  # La escala se selecciona automáticamente según la extensión del dominio:
-  #   <= 8°   : 10m
-  #   <= 30°  : 50m
-  #   > 30°   : 110m
-  # Puede fijarse manualmente con scale: 10m | 50m | 110m.
+  # Natural Earth mediante Cartopy para todas las capas mundiales.
   natural_earth:
     enabled: true
-    scale: null
+    scale: 10m
 
-  # Shapefiles administrativos peruanos.
+  # Capas locales opcionales de mayor detalle. Solo se utilizan cuando el nivel
+  # solicitado es province o district.
   paths:
-    state: assets/boundaries/peru/state/boundaries.shp
     province: assets/boundaries/peru/province/boundaries.shp
     district: assets/boundaries/peru/district/boundaries.shp
 
-  # Prioridad visual aplicada por código:
-  # distrito < provincia < costa < país < departamento.
   styles:
     coastline:
       edgecolor: white
@@ -35,10 +27,10 @@ boundaries:
       linewidth: 0.8
       linestyle: solid
 
-    # Línea departamental de alta visibilidad, siempre sobre las demás capas.
+    # Natural Earth admin_1_states_provinces_lines.
     state:
       edgecolor: gold
-      linewidth: 1.4
+      linewidth: 1.0
       linestyle: solid
 
     province:
