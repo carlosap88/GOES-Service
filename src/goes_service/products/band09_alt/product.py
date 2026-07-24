@@ -13,8 +13,8 @@ class Band09AltProduct(SingleChannelProduct):
     name = "band09_alt"
 
     _CPT_RELATIVE_PATH = Path("assets/colortables/BAND09_ALT.cpt")
-    _TEMPERATURE_MIN_C = -103.15  # 170 K
-    _TEMPERATURE_MAX_C = 56.85    # 330 K
+    _TEMPERATURE_MIN_K = 170.0
+    _TEMPERATURE_MAX_K = 330.0
     _COLORBAR_TICKS_K = (
         330,
         320,
@@ -45,9 +45,9 @@ class Band09AltProduct(SingleChannelProduct):
     ) -> ProductResult:
         """Fuerza la configuración científica propia de GOES_CH09_ALT.
 
-        El realce cubre 170-330 K, coincidiendo con la escala de referencia del
-        producto Band 9: 6.9 µm (Alternate Color Table). El procesamiento sigue
-        usando grados Celsius internamente, mientras la leyenda se expresa en K.
+        La temperatura de brillo se procesa directamente en Kelvin y la paleta
+        ``BAND09_ALT.cpt`` usa nodos físicos de 170 a 330 K. La leyenda conserva
+        la secuencia oficial 330→170 K.
         """
         cpt_path = (self.project_root / self._CPT_RELATIVE_PATH).resolve()
         if not cpt_path.is_file():
@@ -64,15 +64,15 @@ class Band09AltProduct(SingleChannelProduct):
                 "enhancement": "cpt",
                 "product_id": "GOES_CH09_ALT",
                 "cpt_path": str(cpt_path),
-                "temperature_min_c": self._TEMPERATURE_MIN_C,
-                "temperature_max_c": self._TEMPERATURE_MAX_C,
+                "temperature_min_k": self._TEMPERATURE_MIN_K,
+                "temperature_max_k": self._TEMPERATURE_MAX_K,
                 "colorbar_unit": "K",
                 "colorbar_ticks_k": list(self._COLORBAR_TICKS_K),
                 "show_colorbar": {
                     "enabled": True,
                     "cpt_path": str(cpt_path),
-                    "minimum_c": self._TEMPERATURE_MIN_C,
-                    "maximum_c": self._TEMPERATURE_MAX_C,
+                    "minimum_k": self._TEMPERATURE_MIN_K,
+                    "maximum_k": self._TEMPERATURE_MAX_K,
                     "unit": "K",
                     "ticks_k": list(self._COLORBAR_TICKS_K),
                 },
