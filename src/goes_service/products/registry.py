@@ -26,6 +26,7 @@ class ProductRegistry:
             "manifest": lambda: ManifestProduct(self.output_root),
             "truecolor": self._build_truecolor,
             "single_channel": self._build_single_channel,
+            "simple_water_vapor": self._build_simple_water_vapor,
         }
 
     def _build_truecolor(self):
@@ -40,6 +41,14 @@ class ProductRegistry:
         from .single_channel.product import SingleChannelProduct
 
         return SingleChannelProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def _build_simple_water_vapor(self):
+        from .simple_water_vapor.product import SimpleWaterVaporProduct
+
+        return SimpleWaterVaporProduct(
             project_root=self.project_root,
             output_root=self.output_root,
         )
