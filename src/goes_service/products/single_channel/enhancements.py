@@ -14,8 +14,8 @@ _WATER_VAPOR_CPT = Path("assets/colortables/SVGAWVX_TEMP.cpt")
 _WATER_VAPOR_CHANNELS = frozenset({8, 9, 10})
 _BAND09_ALT_PRODUCT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 _BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
-_BAND09_ALT_MIN_C = -90.0
-_BAND09_ALT_MAX_C = 0.0
+_BAND09_ALT_MIN_C = -103.15  # 170 K
+_BAND09_ALT_MAX_C = 56.85    # 330 K
 
 
 def _normalized_product_id(config: Mapping[str, Any]) -> str:
