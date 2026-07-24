@@ -12,10 +12,15 @@ from goes_service.application.orchestrator import Orchestrator
 from goes_service.core.config import load_settings
 from goes_service.core.locking import ProcessLock
 from goes_service.core.logging import configure_logging
-from goes_service.domain.models import RunStatus
 from goes_service.monitoring.doctor import run_doctor
 from goes_service.monitoring.retention import remove_older_than
 from goes_service.monitoring.status import status_payload
+from goes_service.monitoring.terminal import (
+    console,
+    print_banner,
+    print_discovery_summary,
+    print_processing_summary,
+)
 
 DEFAULT_CONFIG = "config/settings.yaml"
 
@@ -42,54 +47,10 @@ def parser():
     return p
 
 
-def _status_text(status) -> tuple[str, str]:
-    if status == RunStatus.SUCCEEDED:
-        return "✓", "COMPLETADO"
-    if status == RunStatus.FAILED:
-        return "✗", "FALLÓ"
-    return "–", "OMITIDO"
-
-
-def _print_processing_summary(results, elapsed: float) -> int:
-    print("\n" + "=" * 68)
-    print(" GOES SERVICE · RESUMEN DE PROCESAMIENTO")
-    print("=" * 68)
-
-    if not results:
-        print("No se encontraron productos pendientes para procesar.")
-        print("=" * 68)
-        return 0
-
-    succeeded = 0
-    failed = 0
-    for index, result in enumerate(results, start=1):
-        symbol, label = _status_text(result.status)
-        if result.status == RunStatus.SUCCEEDED:
-            succeeded += 1
-        elif result.status == RunStatus.FAILED:
-            failed += 1
-
-        duration = float(result.duration_seconds or 0.0)
-        print(f"[{index}/{len(results)}] {symbol} {result.product} · {label} · {duration:.2f} s")
-        print(f"    Escaneo: {result.scan_id}")
-        if result.message:
-            print(f"    Detalle : {result.message}")
-        for output in result.outputs:
-            path = Path(output)
-            marker = "Guardado" if path.name != "latest.png" else "Latest  "
-            print(f"    {marker}: {path}")
-        print("-" * 68)
-
-    print(f"Resultado: {succeeded} completados · {failed} fallidos")
-    print(f"Tiempo total: {elapsed:.2f} s")
-    print("=" * 68)
-    return 2 if failed else 0
-
-
 def main(argv=None):
     args = parser().parse_args(argv)
     if args.command == "version":
-        print(__version__)
+        console.print(__version__)
         return 0
 
     s = load_settings(args.config)
@@ -97,19 +58,25 @@ def main(argv=None):
     c = build_container(s)
 
     if args.command == "config-check":
-        print("Configuración válida:", s.source)
+        console.print(f"[bold green]Configuración válida:[/bold green] {s.source}")
         return 0
     if args.command == "doctor":
+        print_banner("doctor")
         checks = run_doctor(s)
         for item in checks:
-            print(("OK  " if item.ok else "FAIL"), item.name, "-", item.detail)
+            marker = "[bold green]OK[/bold green]" if item.ok else "[bold red]FAIL[/bold red]"
+            console.print(f"{marker}  [bold]{item.name}[/bold] — {item.detail}")
         return 0 if all(item.ok for item in checks) else 2
     if args.command == "status":
-        print(json.dumps(status_payload(c), indent=2, default=str))
+        console.print_json(json.dumps(status_payload(c), default=str))
         return 0
     if args.command == "products":
+        print_banner("products")
         for name, cfg in s.section("products").items():
-            print(f"{name}: {'enabled' if cfg.get('enabled') else 'disabled'} [{cfg.get('plugin')}]")
+            enabled = bool(cfg.get("enabled"))
+            marker = "[bold green]●[/bold green]" if enabled else "[dim]○[/dim]"
+            state = "enabled" if enabled else "disabled"
+            console.print(f"{marker} [bold]{name}[/bold]: {state} [dim][{cfg.get('plugin')}][/dim]")
         return 0
 
     lock_value = s.section("service").get("lock_file", "./runtime/goes-service.lock")
@@ -119,29 +86,41 @@ def main(argv=None):
 
     with ProcessLock(lock):
         if args.command == "run":
+            print_banner("run")
             c.scans.latest_only = args.latest
-            Orchestrator(c).run(dry_run=args.dry_run, skip_download=args.skip_download)
+            started = time.monotonic()
+            results = Orchestrator(c).run(dry_run=args.dry_run, skip_download=args.skip_download)
+            if results is not None:
+                return print_processing_summary(results, time.monotonic() - started)
+            console.print("\n[bold green]✓ Flujo operacional finalizado.[/bold green]")
             return 0
         if args.command == "discover":
+            print_banner("discover")
             discovered = c.discovery_service.execute(persist=True)
-            print(f"Escaneos descubiertos: {len(discovered)}")
+            print_discovery_summary(len(discovered))
             return 0
         if args.command == "process":
+            print_banner("process")
             c.scans.latest_only = args.latest
             limit = 1 if args.latest else args.limit
-            print("GOES Service: iniciando procesamiento...")
+            console.print("[cyan]Iniciando procesamiento de productos...[/cyan]")
             started = time.monotonic()
             results = c.processing_service.execute(dry_run=args.dry_run, limit=limit)
-            return _print_processing_summary(results, time.monotonic() - started)
+            return print_processing_summary(results, time.monotonic() - started)
         if args.command == "recover":
-            print("Use workflow.stale_processing_minutes; recuperación automática prevista en timer.")
+            console.print("Use workflow.stale_processing_minutes; recuperación automática prevista en timer.")
             return 0
         if args.command == "clean":
+            print_banner("clean")
             retention = s.section("retention")
             removed = []
             removed += remove_older_than(s.path("temp"), timedelta(hours=int(retention.get("temp_hours", 24))), dry_run=args.dry_run)
             removed += remove_older_than(s.path("logs"), timedelta(days=int(retention.get("logs_days", 30))), dry_run=args.dry_run)
-            print("\n".join(map(str, removed)) or "Nada que eliminar")
+            if removed:
+                for path in removed:
+                    console.print(f"[green]✓[/green] {path}")
+            else:
+                console.print("[yellow]Nada que eliminar.[/yellow]")
             return 0
     return 0
 
