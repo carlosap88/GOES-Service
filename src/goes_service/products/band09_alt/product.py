@@ -13,9 +13,25 @@ class Band09AltProduct(SingleChannelProduct):
     name = "band09_alt"
 
     _CPT_RELATIVE_PATH = Path("assets/colortables/BAND09_ALT.cpt")
-    _TEMPERATURE_MIN_C = -90.0
-    _TEMPERATURE_MAX_C = 0.0
-    _TICK_INTERVAL_C = 10.0
+    _TEMPERATURE_MIN_C = -103.15  # 170 K
+    _TEMPERATURE_MAX_C = 56.85    # 330 K
+    _COLORBAR_TICKS_K = (
+        330,
+        320,
+        310,
+        300,
+        290,
+        280,
+        270,
+        260,
+        250,
+        240,
+        235,
+        230,
+        210,
+        190,
+        170,
+    )
 
     def __init__(self, project_root: Path, output_root: Path) -> None:
         super().__init__(project_root=project_root, output_root=output_root)
@@ -29,9 +45,9 @@ class Band09AltProduct(SingleChannelProduct):
     ) -> ProductResult:
         """Fuerza la configuración científica propia de GOES_CH09_ALT.
 
-        La imagen y su colorbar comparten explícitamente CPT, rango térmico y
-        separación de marcas. Así, ninguna configuración heredada del canal 09
-        estándar o del grupo de vapor de agua puede sustituir la escala.
+        El realce cubre 170-330 K, coincidiendo con la escala de referencia del
+        producto Band 9: 6.9 µm (Alternate Color Table). El procesamiento sigue
+        usando grados Celsius internamente, mientras la leyenda se expresa en K.
         """
         cpt_path = (self.project_root / self._CPT_RELATIVE_PATH).resolve()
         if not cpt_path.is_file():
@@ -50,12 +66,15 @@ class Band09AltProduct(SingleChannelProduct):
                 "cpt_path": str(cpt_path),
                 "temperature_min_c": self._TEMPERATURE_MIN_C,
                 "temperature_max_c": self._TEMPERATURE_MAX_C,
+                "colorbar_unit": "K",
+                "colorbar_ticks_k": list(self._COLORBAR_TICKS_K),
                 "show_colorbar": {
                     "enabled": True,
                     "cpt_path": str(cpt_path),
-                    "minimum": self._TEMPERATURE_MIN_C,
-                    "maximum": self._TEMPERATURE_MAX_C,
-                    "tick_interval": self._TICK_INTERVAL_C,
+                    "minimum_c": self._TEMPERATURE_MIN_C,
+                    "maximum_c": self._TEMPERATURE_MAX_C,
+                    "unit": "K",
+                    "ticks_k": list(self._COLORBAR_TICKS_K),
                 },
             }
         )
