@@ -77,6 +77,13 @@ products:
     show_boundaries: true
     show_colorbar: false
 
+    # Para el producto operacional sobre Sudamérica se fuerza Natural Earth 10m
+    # en costa y fronteras nacionales, independientemente del tamaño del dominio.
+    boundaries:
+      natural_earth:
+        enabled: true
+        scale: 10m
+
     interpretation_legend:
       enabled: true
       image: assets/legends/simple_water_vapor/interpretation_rgb.png
