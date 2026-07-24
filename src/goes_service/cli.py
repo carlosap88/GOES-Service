@@ -89,11 +89,14 @@ def main(argv=None):
             print_banner("run")
             c.scans.latest_only = args.latest
             started = time.monotonic()
-            results = Orchestrator(c).run(dry_run=args.dry_run, skip_download=args.skip_download)
-            if results is not None:
-                return print_processing_summary(results, time.monotonic() - started)
-            console.print("\n[bold green]✓ Flujo operacional finalizado.[/bold green]")
-            return 0
+            scans, results = Orchestrator(c).run(
+                dry_run=args.dry_run,
+                skip_download=args.skip_download,
+            )
+            console.print(
+                f"[cyan]Escaneos evaluados:[/cyan] [bold]{len(scans)}[/bold]"
+            )
+            return print_processing_summary(results, time.monotonic() - started)
         if args.command == "discover":
             print_banner("discover")
             discovered = c.discovery_service.execute(persist=True)
