@@ -6,8 +6,8 @@ from .catalog import (
     get_channel_definition,
     is_single_channel_product,
 )
-from goes_service.products.single_channel.product import SingleChannelProduct
-from goes_service.products.band09_alt.product import Band09AltProduct
+from .product import SingleChannelProduct
+from .band09_alt.product import Band09AltProduct
 
 __all__ = [
     "CHANNEL_PRODUCTS",
