@@ -1,0 +1,23 @@
+name: lima
+enabled: true
+
+label: Lima
+description: Dominio regional para Lima y zonas próximas.
+
+extent:
+  west: -78.2
+  south: -13.8
+  east: -75.5
+  north: -10.5
+
+resolution_km: 0.5
+
+products:
+  manifest:
+    enabled: false
+
+  truecolor:
+    enabled: true
+
+  bands:
+    enabled: false

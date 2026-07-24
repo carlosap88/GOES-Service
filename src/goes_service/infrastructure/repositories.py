@@ -13,6 +13,7 @@ from .database import Database
 class ScanRepository:
     def __init__(self, db: Database):
         self.db = db
+        self.latest_only = False
 
     def upsert(
         self,
@@ -71,6 +72,7 @@ class ScanRepository:
             )
 
     def ready(self, limit: int = 100):
+        """Compatibilidad: devuelve escaneos READY o ERROR."""
         with self.db.connect() as connection:
             return connection.execute(
                 """
@@ -82,6 +84,61 @@ class ScanRepository:
                 """,
                 (limit,),
             ).fetchall()
+
+    def pending_for_products(
+        self,
+        products: list[str],
+        *,
+        max_attempts: int,
+        limit: int = 100,
+    ):
+        """Devuelve escaneos con al menos un producto realmente pendiente.
+
+        Incluye escaneos ``done`` cuando se habilita un producto nuevo que nunca
+        fue ejecutado para ellos. Una ejecución se considera terminal cuando su
+        estado es ``succeeded`` o ``skipped``. Esto evita reintentos infinitos
+        para entradas que legítimamente no existen en un escaneo.
+
+        Cuando ``latest_only`` está activo, devuelve exclusivamente el escaneo
+        pendiente más reciente según ``observed_at`` y, como respaldo,
+        ``discovered_at``.
+        """
+        if not products:
+            return []
+
+        enabled_table = " UNION ALL ".join(
+            "SELECT ? AS product" if index == 0 else "SELECT ?"
+            for index, _ in enumerate(products)
+        )
+
+        direction = "DESC" if self.latest_only else "ASC"
+        effective_limit = 1 if self.latest_only else limit
+
+        query = f"""
+            SELECT scans.*
+            FROM scans
+            WHERE scans.status IN ('ready', 'error', 'done')
+              AND scans.attempts < ?
+              AND EXISTS (
+                  SELECT 1
+                  FROM ({enabled_table}) AS enabled_products
+                  WHERE NOT EXISTS (
+                      SELECT 1
+                      FROM product_runs
+                      WHERE product_runs.scan_id = scans.scan_id
+                        AND product_runs.product = enabled_products.product
+                        AND product_runs.status IN ('succeeded', 'skipped')
+                  )
+              )
+            ORDER BY
+                COALESCE(scans.observed_at, scans.discovered_at) {direction},
+                scans.discovered_at {direction}
+            LIMIT ?
+        """
+
+        parameters = [max_attempts, *products, effective_limit]
+        with self.db.connect() as connection:
+            return connection.execute(query, parameters).fetchall()
 
     @staticmethod
     def scan_from_row(row) -> Scan:

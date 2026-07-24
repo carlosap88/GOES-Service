@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+"""
+Repositorio de configuración basado en Google Sheets.
+
+Lee dominios, productos y solicitudes administradas desde AppSheet.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import gspread
+from google.oauth2.service_account import Credentials
+
+
+SCOPES = (
+    "https://www.googleapis.com/auth/spreadsheets.readonly",
+    "https://www.googleapis.com/auth/drive.readonly",
+)
+
+
+class GoogleSheetsRepositoryError(RuntimeError):
+    """Error general del repositorio de Google Sheets."""
+
+
+@dataclass(frozen=True, slots=True)
+class GoogleSheetsConfig:
+    """Configuración de acceso a Google Sheets."""
+
+    spreadsheet_id: str
+    credentials_file: Path
+
+    requests_sheet: str = "SOLICITUDES"
+    domains_sheet: str = "DOMINIOS"
+    products_sheet: str = "CATALOGO_PRODUCTOS"
+
+    def __post_init__(self) -> None:
+        if not self.spreadsheet_id.strip():
+            raise ValueError("spreadsheet_id no puede estar vacío")
+
+        credentials = Path(self.credentials_file).expanduser().resolve()
+
+        if not credentials.is_file():
+            raise FileNotFoundError(
+                f"No existe el archivo de credenciales: {credentials}"
+            )
+
+        object.__setattr__(self, "credentials_file", credentials)
+
+
+class GoogleSheetsRepository:
+    """Consulta la configuración operativa almacenada en Google Sheets."""
+
+    def __init__(self, config: GoogleSheetsConfig) -> None:
+        self._config = config
+        self._spreadsheet: gspread.Spreadsheet | None = None
+
+    def connect(self) -> None:
+        """Establece la conexión con Google Sheets."""
+
+        try:
+            credentials = Credentials.from_service_account_file(
+                str(self._config.credentials_file),
+                scopes=SCOPES,
+            )
+
+            client = gspread.authorize(credentials)
+
+            self._spreadsheet = client.open_by_key(
+                self._config.spreadsheet_id
+            )
+
+        except Exception as exc:
+            raise GoogleSheetsRepositoryError(
+                "No se pudo conectar con Google Sheets"
+            ) from exc
+
+    def get_active_requests(self) -> list[dict[str, Any]]:
+        """
+        Devuelve las solicitudes activas enriquecidas con dominio y producto.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Lista de configuraciones operativas listas para el pipeline.
+        """
+
+        requests = self._read_records(self._config.requests_sheet)
+        domains = self._read_records(self._config.domains_sheet)
+        products = self._read_records(self._config.products_sheet)
+
+        domains_by_id = {
+            self._text(row.get("DOMINIO_ID")): row
+            for row in domains
+            if self._text(row.get("DOMINIO_ID"))
+        }
+
+        products_by_id = {
+            self._text(row.get("PRODUCTO_ID")): row
+            for row in products
+            if self._text(row.get("PRODUCTO_ID"))
+        }
+
+        active_requests: list[dict[str, Any]] = []
+
+        for request in requests:
+            if self._text(request.get("ESTADO")).upper() != "ACTIVO":
+                continue
+
+            domain_id = self._text(request.get("DOMINIO_ID"))
+            product_id = self._text(request.get("PRODUCTO_ID"))
+
+            domain = domains_by_id.get(domain_id)
+            product = products_by_id.get(product_id)
+
+            if domain is None:
+                raise GoogleSheetsRepositoryError(
+                    f"Dominio no encontrado: {domain_id!r}"
+                )
+
+            if product is None:
+                raise GoogleSheetsRepositoryError(
+                    f"Producto no encontrado: {product_id!r}"
+                )
+
+            if self._text(domain.get("ESTADO")).upper() != "ACTIVO":
+                continue
+
+            if not self._as_bool(product.get("ACTIVO")):
+                continue
+
+            active_requests.append(
+                self._build_request(
+                    request=request,
+                    domain=domain,
+                    product=product,
+                )
+            )
+
+        return active_requests
+
+    def get_domains(self) -> list[dict[str, Any]]:
+        """Devuelve los dominios registrados."""
+
+        return self._read_records(self._config.domains_sheet)
+
+    def get_products(self) -> list[dict[str, Any]]:
+        """Devuelve el catálogo de productos."""
+
+        return self._read_records(self._config.products_sheet)
+
+    def get_requests(self) -> list[dict[str, Any]]:
+        """Devuelve todas las solicitudes."""
+
+        return self._read_records(self._config.requests_sheet)
+
+    def _read_records(self, worksheet_name: str) -> list[dict[str, Any]]:
+        """Lee una hoja y devuelve sus filas como diccionarios."""
+
+        spreadsheet = self._get_spreadsheet()
+
+        try:
+            worksheet = spreadsheet.worksheet(worksheet_name)
+            return worksheet.get_all_records()
+
+        except gspread.WorksheetNotFound as exc:
+            raise GoogleSheetsRepositoryError(
+                f"No existe la hoja {worksheet_name!r}"
+            ) from exc
+
+        except Exception as exc:
+            raise GoogleSheetsRepositoryError(
+                f"No se pudo leer la hoja {worksheet_name!r}"
+            ) from exc
+
+    def _get_spreadsheet(self) -> gspread.Spreadsheet:
+        """Obtiene la conexión, conectándose automáticamente si es necesario."""
+
+        if self._spreadsheet is None:
+            self.connect()
+
+        if self._spreadsheet is None:
+            raise GoogleSheetsRepositoryError(
+                "La conexión con Google Sheets no está disponible"
+            )
+
+        return self._spreadsheet
+
+    @classmethod
+    def _build_request(
+        cls,
+        *,
+        request: dict[str, Any],
+        domain: dict[str, Any],
+        product: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Construye una configuración normalizada para el pipeline."""
+
+        return {
+            "request_id": cls._text(request.get("SOLICITUD_ID")),
+            "status": cls._text(request.get("ESTADO")).upper(),
+            "priority": cls._text(request.get("PRIORIDAD")).upper(),
+            "user": cls._text(request.get("USUARIO")),
+            "requested_at": cls._text(request.get("FECHA_SOLICITUD")),
+            "observations": cls._text(request.get("OBSERVACIONES")),
+
+            "source": cls._text(product.get("FUENTE")).upper(),
+
+            "domain": {
+                "id": cls._text(domain.get("DOMINIO_ID")),
+                "name": cls._text(domain.get("NOMBRE")),
+                "top": cls._as_float(domain.get("TOP")),
+                "left": cls._as_float(domain.get("LEFT")),
+                "right": cls._as_float(domain.get("RIGHT")),
+                "bottom": cls._as_float(domain.get("BOTTOM")),
+                "resolution": cls._optional_float(
+                    domain.get("RESOLUCION")
+                ),
+                "projection": cls._text(domain.get("PROYECCION")),
+            },
+
+            "product": {
+                "id": cls._text(product.get("PRODUCTO_ID")),
+                "category": cls._text(product.get("CATEGORIA")).upper(),
+                "subproduct": cls._text(product.get("SUBPRODUCTO")),
+                "level": cls._text(product.get("NIVEL")),
+                "description": cls._text(product.get("DESCRIPCION")),
+            },
+
+            "forecast": {
+                "cycle": cls._text(request.get("CICLO")),
+                "hour_start": cls._optional_int(
+                    request.get("FH_INICIO")
+                ),
+                "hour_end": cls._optional_int(
+                    request.get("FH_FIN")
+                ),
+                "interval": cls._optional_int(
+                    request.get("INTERVALO")
+                ),
+            },
+        }
+
+    @staticmethod
+    def _text(value: Any) -> str:
+        if value is None:
+            return ""
+
+        return str(value).strip()
+
+    @classmethod
+    def _as_bool(cls, value: Any) -> bool:
+        return cls._text(value).upper() in {
+            "TRUE",
+            "YES",
+            "SI",
+            "SÍ",
+            "1",
+            "ACTIVO",
+        }
+
+    @classmethod
+    def _as_float(cls, value: Any) -> float:
+        text = cls._text(value)
+
+        if not text:
+            raise GoogleSheetsRepositoryError(
+                "Se esperaba un valor decimal obligatorio"
+            )
+
+        try:
+            return float(text.replace(",", "."))
+        except ValueError as exc:
+            raise GoogleSheetsRepositoryError(
+                f"Valor decimal inválido: {value!r}"
+            ) from exc
+
+    @classmethod
+    def _optional_float(cls, value: Any) -> float | None:
+        text = cls._text(value)
+
+        if not text or text.upper() == "NATIVA":
+            return None
+
+        return cls._as_float(text)
+
+    @classmethod
+    def _optional_int(cls, value: Any) -> int | None:
+        text = cls._text(value)
+
+        if not text:
+            return None
+
+        try:
+            return int(float(text))
+        except ValueError as exc:
+            raise GoogleSheetsRepositoryError(
+                f"Valor entero inválido: {value!r}"
+            ) from exc

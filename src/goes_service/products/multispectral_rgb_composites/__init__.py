@@ -1,0 +1,1 @@
+"""Compuestos RGB multiespectrales."""

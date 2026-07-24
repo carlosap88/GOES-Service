@@ -1,0 +1,6 @@
+paths:
+  storage: /data
+  input: /data/Input/GOES
+  ready: /data/State/GOES/ready
+  state: /data/State/GOES
+  logs: /data/Logs

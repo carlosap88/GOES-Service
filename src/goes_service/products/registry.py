@@ -1,15 +1,91 @@
 from __future__ import annotations
+
 from pathlib import Path
+from typing import Callable
+
 from .manifest import ManifestProduct
-from .legacy_subprocess import LegacySubprocessProduct
+
 
 class ProductRegistry:
-    def __init__(self,project_root: Path,output_root: Path):
-        self.factories={
-          'manifest': lambda: ManifestProduct(output_root),
-          'legacy_subprocess': lambda: LegacySubprocessProduct(project_root,output_root),
+    """Registro de productos nativos del servicio GOES.
+
+    Los productos científicos se importan de forma diferida para evitar que
+    comandos como doctor, config y manifest requieran cargar dependencias
+    científicas opcionales durante el arranque.
+    """
+
+    def __init__(
+        self,
+        project_root: Path,
+        output_root: Path,
+    ) -> None:
+        self.project_root = Path(project_root)
+        self.output_root = Path(output_root)
+
+        self.factories: dict[str, Callable[[], object]] = {
+            "manifest": lambda: ManifestProduct(self.output_root),
+            "truecolor": self._build_truecolor,
+            "single_channel": self._build_single_channel,
+            "simple_water_vapor": self._build_simple_water_vapor,
+            "band09_alt": self._build_band09_alt,
+            "bands": self._build_bands,
         }
-    def create(self,name: str):
-        if name not in self.factories: raise KeyError(f"Plugin desconocido: {name}")
-        return self.factories[name]()
-    def names(self): return sorted(self.factories)
+
+    def _build_truecolor(self):
+        from .multispectral_imagery.truecolor import TrueColorProduct
+
+        return TrueColorProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def _build_single_channel(self):
+        from .abi_level1b.individual_bands import SingleChannelProduct
+
+        return SingleChannelProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def _build_simple_water_vapor(self):
+        from .multispectral_rgb_composites.simple_water_vapor import (
+            SimpleWaterVaporProduct,
+        )
+
+        return SimpleWaterVaporProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def _build_band09_alt(self):
+        from .abi_level1b.individual_bands import Band09AltProduct
+
+        return Band09AltProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def _build_bands(self):
+        from .bands.product import BandsProduct
+
+        return BandsProduct(
+            project_root=self.project_root,
+            output_root=self.output_root,
+        )
+
+    def create(self, name: str):
+        normalized = str(name).strip().lower()
+
+        try:
+            factory = self.factories[normalized]
+        except KeyError as exc:
+            available = ", ".join(self.names())
+            raise KeyError(
+                f"Plugin desconocido: {name!r}. "
+                f"Disponibles: {available}"
+            ) from exc
+
+        return factory()
+
+    def names(self) -> list[str]:
+        return sorted(self.factories)

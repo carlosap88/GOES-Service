@@ -1,0 +1,23 @@
+name: peru
+enabled: true
+
+label: Perú
+description: Dominio nacional para productos meteorológicos de la DIRMA.
+
+extent:
+  west: -85.0
+  south: -20.0
+  east: -65.0
+  north: 2.0
+
+resolution_km: 1.0
+
+products:
+  manifest:
+    enabled: false
+
+  truecolor:
+    enabled: true
+
+  bands:
+    enabled: true

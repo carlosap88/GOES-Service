@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
-from goes_service.adapters.providers.legacy import LegacySubprocessProvider
 from goes_service.adapters.providers.noop import NoopProvider
+from goes_service.application.download_factory import build_native_download_provider
 from goes_service.application.services import DiscoveryService, ProcessingService
 from goes_service.core.config import Settings
 from goes_service.infrastructure.database import Database
 from goes_service.infrastructure.filesystem import ReadyScanDiscovery
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.products.registry import ProductRegistry
+from goes_service.repositories import (
+    GoogleSheetsConfig,
+    GoogleSheetsRepository,
+)
+from goes_service.services import RequestService
 from goes_service.workflow.markers import MarkerStore
 
 
@@ -21,56 +27,169 @@ class Container:
     runs: RunRepository
     discovery_service: DiscoveryService
     processing_service: ProcessingService
+    request_service: RequestService
     provider: object
+
+
+class _SettingsRequestRepository:
+    """Fallback local para ejecución sin conexión a Google Sheets.
+
+    Conserva los productos técnicos que no dependen de una solicitud
+    operacional externa. Actualmente se utiliza para el manifiesto, lo que
+    permite ejecutar doctor, dry-run, pruebas e inicialización sin credenciales.
+    """
+
+    def __init__(self, products: dict[str, Any]) -> None:
+        self._products = products
+
+    def get_active_requests(self) -> list[dict[str, Any]]:
+        manifest = self._products.get("manifest", {})
+
+        if not isinstance(manifest, dict) or not bool(
+            manifest.get("enabled", False)
+        ):
+            return []
+
+        return [
+            {
+                "request_id": "LOCAL_MANIFEST",
+                "source": "GOES",
+                "priority": "NORMAL",
+                "product": {"id": "GOES_MANIFEST"},
+                "domain": {"id": "local"},
+            }
+        ]
+
+
+def _build_provider(settings: Settings, provider_config: dict):
+    provider_type = str(provider_config.get("type", "noop")).strip().lower()
+
+    if provider_type == "noop":
+        return NoopProvider()
+
+    if provider_type == "native_noaa":
+        return build_native_download_provider(settings)
+
+    raise ValueError(
+        f"Proveedor desconocido: {provider_type!r}. "
+        "Valores permitidos: 'noop' y 'native_noaa'."
+    )
+
+
+def _build_request_service(
+    settings: Settings,
+    project_root,
+) -> RequestService:
+    sheets = settings.section("google_sheets")
+
+    if not bool(sheets.get("enabled", False)):
+        repository = _SettingsRequestRepository(
+            settings.section("products")
+        )
+        return RequestService(repository)
+
+    credentials_value = str(sheets.get("credentials_file", "")).strip()
+    if not credentials_value:
+        raise ValueError(
+            "google_sheets.credentials_file no puede estar vacío."
+        )
+
+    credentials_file = project_root / credentials_value
+
+    config = GoogleSheetsConfig(
+        spreadsheet_id=str(sheets.get("spreadsheet_id", "")).strip(),
+        credentials_file=credentials_file,
+        requests_sheet=str(
+            sheets.get("requests_sheet", "SOLICITUDES")
+        ).strip(),
+        domains_sheet=str(
+            sheets.get("domains_sheet", "DOMINIOS")
+        ).strip(),
+        products_sheet=str(
+            sheets.get("products_sheet", "CATALOGO_PRODUCTOS")
+        ).strip(),
+    )
+
+    repository = GoogleSheetsRepository(config)
+    return RequestService(repository)
 
 
 def build_container(settings: Settings) -> Container:
     project_root = settings.source.parent.parent
-    for name in ("input", "output", "cache", "temp", "state", "logs", "assets", "ready"):
+
+    for name in (
+        "input",
+        "ready",
+        "output",
+        "cache",
+        "temp",
+        "state",
+        "logs",
+        "assets",
+    ):
         settings.path(name).mkdir(parents=True, exist_ok=True)
 
     db = Database(settings.database)
     db.initialize()
+
     scans = ScanRepository(db)
     runs = RunRepository(db)
 
     provider_config = settings.section("provider")
-    provider_type = provider_config.get("type", "noop")
-    if provider_type == "legacy_subprocess":
-        provider = LegacySubprocessProvider(
-            provider_config.get("command", []),
-            int(provider_config.get("timeout_seconds", 1200)),
-            project_root,
+    provider = _build_provider(settings, provider_config)
+
+    input_product = str(
+        provider_config.get(
+            "input_product",
+            provider_config.get("product", "ABI-L1b-RadF"),
         )
-    else:
-        provider = NoopProvider()
+    )
 
     discovery = ReadyScanDiscovery(
         ready_dir=settings.path("ready"),
         input_dir=settings.path("input"),
         ready_glob=str(provider_config.get("ready_glob", "*.ready")),
         scan_glob=str(provider_config.get("scan_glob", "**/*.nc")),
-        required_channels=provider_config.get("required_channels", [1, 2, 3, 4, 5, 6, 7, 9, 13, 15]),
+        required_channels=provider_config.get(
+            "required_channels",
+            [1, 2, 3, 4, 5, 6, 7, 9, 13, 15],
+        ),
         strict_complete=bool(provider_config.get("strict_complete", True)),
+        input_product=input_product,
     )
+
     markers = MarkerStore(settings.path("state"))
     registry = ProductRegistry(project_root, settings.path("output"))
+    request_service = _build_request_service(settings, project_root)
+
     workflow = settings.section("workflow")
+
     processing = ProcessingService(
-        scans,
-        runs,
-        registry,
-        settings.section("products"),
-        markers,
-        bool(workflow.get("continue_on_product_error", True)),
-        int(workflow.get("max_attempts", 3)),
+        scan_repo=scans,
+        run_repo=runs,
+        registry=registry,
+        products=settings.section("products"),
+        markers=markers,
+        request_service=request_service,
+        continue_on_error=bool(
+            workflow.get("continue_on_product_error", True)
+        ),
+        max_attempts=int(workflow.get("max_attempts", 3)),
     )
+
+    discovery_service = DiscoveryService(
+        discovery=discovery,
+        repo=scans,
+        markers=markers,
+    )
+
     return Container(
-        settings,
-        db,
-        scans,
-        runs,
-        DiscoveryService(discovery, scans, markers),
-        processing,
-        provider,
+        settings=settings,
+        db=db,
+        scans=scans,
+        runs=runs,
+        discovery_service=discovery_service,
+        processing_service=processing,
+        request_service=request_service,
+        provider=provider,
     )

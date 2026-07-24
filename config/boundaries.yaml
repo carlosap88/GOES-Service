@@ -1,0 +1,44 @@
+boundaries:
+  enabled: true
+
+  # Todos los productos muestran costa, fronteras internacionales y límites
+  # administrativos de primer nivel (estados/provincias/departamentos).
+  level: state
+
+  # Natural Earth mediante Cartopy para todas las capas mundiales.
+  natural_earth:
+    enabled: true
+    scale: 10m
+
+  # Capas locales opcionales de mayor detalle. Solo se utilizan cuando el nivel
+  # solicitado es province o district.
+  paths:
+    province: assets/boundaries/peru/province/boundaries.shp
+    district: assets/boundaries/peru/district/boundaries.shp
+
+  styles:
+    coastline:
+      edgecolor: white
+      linewidth: 0.9
+      linestyle: solid
+
+    country:
+      edgecolor: white
+      linewidth: 0.8
+      linestyle: solid
+
+    # Natural Earth admin_1_states_provinces_lines.
+    state:
+      edgecolor: gold
+      linewidth: 1.0
+      linestyle: solid
+
+    province:
+      edgecolor: white
+      linewidth: 0.30
+      linestyle: solid
+
+    district:
+      edgecolor: white
+      linewidth: 0.15
+      linestyle: dotted
