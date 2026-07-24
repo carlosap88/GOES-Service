@@ -10,7 +10,8 @@ import numpy as np
 RGBArray = np.ndarray
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
 _DEFAULT_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
-_WATER_VAPOR_CPT = Path("assets/colortables/SVGAWVX_TEMP.cpt")
+_BAND07_CPT = Path("assets/legacy/Colortables/SVGAIR2_TEMP.cpt")
+_WATER_VAPOR_CPT = Path("assets/legacy/Colortables/WVCOLOR35.cpt")
 _WATER_VAPOR_CHANNELS = frozenset({8, 9, 10})
 _BAND09_ALT_PRODUCT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 _BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
@@ -49,6 +50,8 @@ def _is_band09_alt(config: Mapping[str, Any]) -> bool:
 def _default_cpt_for(config: Mapping[str, Any]) -> Path:
     """Selecciona la paleta científica predeterminada según el canal ABI."""
     channel = _configured_channel(config)
+    if channel == 7:
+        return _BAND07_CPT
     if channel in _WATER_VAPOR_CHANNELS:
         return _WATER_VAPOR_CPT
     return _DEFAULT_CPT
@@ -61,8 +64,9 @@ def _resolve_cpt_path(config: Mapping[str, Any]) -> Path:
 
     1. ``GOES_CH09_ALT`` conserva siempre ``BAND09_ALT.cpt``.
     2. Una ruta ``cpt_path`` explícita se respeta para productos normales.
-    3. Los canales ABI 08, 09 y 10 usan ``SVGAWVX_TEMP.cpt``.
-    4. Los demás canales térmicos usan ``IR4AVHRR6.cpt``.
+    3. ABI C07 usa ``SVGAIR2_TEMP.cpt``.
+    4. ABI C08, C09 y C10 usan ``WVCOLOR35.cpt``.
+    5. Los demás canales térmicos usan ``IR4AVHRR6.cpt``.
     """
     if _is_band09_alt(config):
         configured: Any = _BAND09_ALT_CPT
@@ -215,7 +219,8 @@ def enhance_single_channel(
         "cpt",
         "ir4avhrr6",
         "mcidas_ir",
-        "svgawvx_temp",
+        "svgair2_temp",
+        "wvcolor35",
         "water_vapor",
     }:
         return enhance_ir_cpt(array, settings)
