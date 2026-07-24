@@ -236,7 +236,7 @@ class SimpleWaterVaporProduct(BaseProduct):
                 legend_path,
                 position=str(overlay_config.get("position", "bottom-right")),
                 margin=int(overlay_config.get("margin", 16)),
-                scale=float(overlay_config.get("scale", 1.0)),
+                scale=float(overlay_config.get("scale", 1.08)),
             )
 
         _atomic_save(output, image)
