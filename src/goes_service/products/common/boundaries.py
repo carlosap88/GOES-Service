@@ -42,6 +42,14 @@ _LAYER_ZORDER = {
 }
 _SUPPORTED_SCALES = {"10m", "50m", "110m"}
 
+_VISIBLE_CPT = Path("assets/legacy/Colortables/Square Root Visible Enhancement.cpt")
+_BAND07_CPT = Path("assets/legacy/Colortables/SVGAIR2_TEMP.cpt")
+_WATER_VAPOR_CPT = Path("assets/legacy/Colortables/WVCOLOR35.cpt")
+_DEFAULT_IR_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
+_BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
+_BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
+_BAND09_ALT_TICKS_K = (330, 320, 310, 300, 290, 280, 270, 260, 250, 240, 235, 230, 210, 190, 170)
+
 
 def _as_bool(value: Any, default: bool = True) -> bool:
     if value is None:
@@ -222,8 +230,10 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
             continue
     if len(samples) < 2:
         raise ValueError(f"El CPT no contiene una paleta RGB válida: {path}")
-    positions = np.asarray(sorted(samples), dtype=np.float64)
-    colors = np.asarray([samples[value] for value in positions], dtype=np.float64)
+
+    ordered = sorted(samples.items(), key=lambda item: item[0])
+    positions = np.asarray([position for position, _ in ordered], dtype=np.float64)
+    colors = np.asarray([color for _, color in ordered], dtype=np.float64)
     if np.nanmax(colors) > 1.0:
         colors /= 255.0
     normalized = (positions - positions[0]) / (positions[-1] - positions[0])
@@ -232,6 +242,67 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
         list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist())),
         N=256,
     )
+
+
+def _product_id(config: Mapping[str, Any]) -> str:
+    return str(config.get("product_id") or config.get("_product_id") or "").strip().upper()
+
+
+def _product_cpt_path(
+    project_root: Path,
+    config: Mapping[str, Any],
+    colorbar_config: Mapping[str, Any],
+    channel: int,
+) -> Path:
+    explicit = colorbar_config.get("cpt_path", config.get("cpt_path"))
+    if explicit:
+        path = Path(str(explicit)).expanduser()
+    elif _product_id(config) in _BAND09_ALT_IDS:
+        path = _BAND09_ALT_CPT
+    elif 1 <= channel <= 6:
+        path = _VISIBLE_CPT
+    elif channel == 7:
+        path = _BAND07_CPT
+    elif channel in {8, 9, 10}:
+        path = _WATER_VAPOR_CPT
+    else:
+        path = _DEFAULT_IR_CPT
+
+    if not path.is_absolute():
+        path = project_root / path
+    return path.resolve()
+
+
+def _colorbar_spec(
+    config: Mapping[str, Any],
+    colorbar_config: Mapping[str, Any],
+    channel: int,
+) -> tuple[float, float, np.ndarray, str, bool]:
+    """Devuelve rango, marcas, unidad y orientación física del producto."""
+    product_id = _product_id(config)
+
+    if product_id in _BAND09_ALT_IDS:
+        value_min = float(colorbar_config.get("minimum", config.get("temperature_min_k", 170.0)))
+        value_max = float(colorbar_config.get("maximum", config.get("temperature_max_k", 330.0)))
+        configured_ticks = colorbar_config.get("ticks_k", config.get("colorbar_ticks_k"))
+        ticks = np.asarray(configured_ticks or _BAND09_ALT_TICKS_K, dtype=np.float64)
+        unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "K"))).strip() or "K"
+        return value_min, value_max, ticks, unit, True
+
+    if 1 <= channel <= 6:
+        value_min = float(colorbar_config.get("minimum", config.get("reflectance_min_percent", 0.0)))
+        value_max = float(colorbar_config.get("maximum", config.get("reflectance_max_percent", 100.0)))
+        interval = float(colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0)))
+        ticks = np.arange(value_min, value_max + interval * 0.25, interval)
+        unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "%"))).strip() or "%"
+        return value_min, value_max, ticks, unit, False
+
+    value_min = float(colorbar_config.get("minimum", config.get("temperature_min_c", -103.0)))
+    value_max = float(colorbar_config.get("maximum", config.get("temperature_max_c", 84.0)))
+    interval = float(colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0)))
+    ticks = np.arange(np.ceil(value_min / interval) * interval, value_max + interval * 0.25, interval)
+    unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "°C"))).strip() or "°C"
+    return value_min, value_max, ticks, unit, False
 
 
 def _apply_raster_colorbar(
@@ -250,31 +321,29 @@ def _apply_raster_colorbar(
         channel = int(config.get("channel"))
     except (TypeError, ValueError):
         return image
-    if channel < 7:
+    if not 1 <= channel <= 16:
         return image
 
-    configured_path = colorbar_config.get("cpt_path", config.get("cpt_path"))
-    cpt_path = Path(str(configured_path)).expanduser() if configured_path else (
-        project_root / "assets" / "colortables" / "IR4AVHRR6.cpt"
-    )
-    if not cpt_path.is_absolute():
-        cpt_path = project_root / cpt_path
-    cpt_path = cpt_path.resolve()
+    cpt_path = _product_cpt_path(project_root, config, colorbar_config, channel)
     if not cpt_path.is_file():
         LOGGER.warning("No se pudo crear la escala: CPT inexistente %s", cpt_path)
         return image
 
-    value_min = float(colorbar_config.get("minimum", config.get("temperature_min_c", -103.0)))
-    value_max = float(colorbar_config.get("maximum", config.get("temperature_max_c", 84.0)))
+    value_min, value_max, ticks, unit, reverse_axis = _colorbar_spec(
+        config,
+        colorbar_config,
+        channel,
+    )
     if value_max <= value_min:
         LOGGER.warning("Configuración inválida de colorbar: min=%s max=%s", value_min, value_max)
         return image
 
+    ticks = ticks[np.isfinite(ticks)]
+    ticks = ticks[(ticks >= value_min) & (ticks <= value_max)]
+
     width, height = image.size
     label_size = float(np.clip(min(width, height) / 75.0, 9.0, 16.0))
-    bar_height = max(48, round(label_size * 4.2))
-    interval = float(colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0)))
-    ticks = np.arange(np.ceil(value_min / interval) * interval, value_max + interval * 0.25, interval)
+    bar_height = max(52, round(label_size * 4.5))
 
     figure = plt.figure(
         figsize=(width / 100.0, bar_height / 100.0),
@@ -283,7 +352,7 @@ def _apply_raster_colorbar(
         facecolor="black",
     )
     try:
-        cax = figure.add_axes((0.0, 0.05, 1.0, 0.44))
+        cax = figure.add_axes((0.015, 0.05, 0.95, 0.44))
         mappable = ScalarMappable(
             norm=Normalize(vmin=value_min, vmax=value_max, clip=True),
             cmap=_cpt_colormap(cpt_path),
@@ -301,8 +370,23 @@ def _apply_raster_colorbar(
             labelsize=label_size,
         )
         colorbar.ax.set_facecolor("black")
+        if reverse_axis:
+            colorbar.ax.invert_xaxis()
+        colorbar.ax.text(
+            1.012,
+            1.25,
+            unit,
+            transform=colorbar.ax.transAxes,
+            ha="left",
+            va="center",
+            color="white",
+            fontsize=label_size,
+        )
         figure.canvas.draw()
-        bar = Image.fromarray(np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8), mode="RGBA")
+        bar = Image.fromarray(
+            np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8),
+            mode="RGBA",
+        )
     finally:
         plt.close(figure)
 
@@ -317,7 +401,7 @@ def apply_boundaries(
     project_root: Path,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    """Superpone límites Cartopy 10m y, opcionalmente, capas locales detalladas."""
+    """Superpone límites Cartopy y la escala física propia de cada producto."""
     project_root = Path(project_root)
     boundaries = _boundary_config(project_root, config)
     enabled = boundaries.get("enabled", config.get("show_boundaries", True))
@@ -330,7 +414,11 @@ def apply_boundaries(
             width, height = image.size
             west, south, east, north = (float(value) for value in domain)
             geo_extent = (west, east, south, north)
-            figure = plt.figure(figsize=(width / 100.0, height / 100.0), dpi=100.0, frameon=False)
+            figure = plt.figure(
+                figsize=(width / 100.0, height / 100.0),
+                dpi=100.0,
+                frameon=False,
+            )
             try:
                 axis = figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree())
                 axis.set_extent(geo_extent, crs=ccrs.PlateCarree())
