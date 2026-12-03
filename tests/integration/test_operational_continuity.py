@@ -159,3 +159,27 @@ def test_upgrades_an_existing_database_without_losing_completed_runs(tmp_path):
     runs = RunRepository(database)
     assert runs.has_succeeded("previous", "product")
     assert not runs.is_pending("previous", "product", 3)
+
+
+def test_cycle_restores_previous_publication_without_regenerating(settings, tmp_path, monkeypatch):
+    target = tmp_path / "published"
+    settings.raw["publishers"] = {"filesystem": {"enabled": True, "destination": str(target)}}
+    container = build_container(settings)
+    processing = container.processing_service
+    processing.products["truecolor"] = {"enabled": True}
+    monkeypatch.setattr(container.request_service, "get_active_requests", lambda: [{
+        "request_id": "PERU", "product": {"id": "GOES_TRUECOLOR"}, "domain": {"id": "PERU"},
+    }])
+
+    observed_at = utcnow() - timedelta(minutes=5)
+    outputs = make_image(
+        settings.path("output") / "PERU" / "GOES19" / "GOES_TRUECOLOR",
+        observed_at.strftime("%Y%m%dT%H%M%SZ"), "blue",
+    )
+    container.scans.upsert(Scan("previous", outputs[0], observed_at=observed_at))
+    container.runs.save(ProductResult("goes_truecolor@peru", "previous", RunStatus.SUCCEEDED, outputs))
+    assert processing.freshness()["products"][0]["state"] == "unpublished"
+    assert Orchestrator(container).run(skip_download=True)[1] == []
+    assert processing.freshness()["products"][0]["state"] == "ok"
+    assert all(processing.publisher.destination_for(path).is_file() for path in outputs)
+    assert processing.restore_publication() == (0, 0)

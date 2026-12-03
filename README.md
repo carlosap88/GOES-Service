@@ -44,4 +44,4 @@ En Windows, el Programador de tareas puede ejecutar el `goes-service.exe` del en
 
 ## Comandos
 
-`goes-service` ofrece `version`, `config-check`, `doctor`, `products`, `status`, `discover`, `process`, `run`, `clean`, `health` y `recover`. Coloque `--config RUTA` antes del subcomando. Consulte [operación](docs/OPERATIONS.md) para recuperación, publicación y alertas de vigencia.
+`goes-service` ofrece `version`, `config-check`, `doctor`, `products`, `status`, `discover`, `process`, `run`, `clean`, `health`, `publish` y `recover`. Coloque `--config RUTA` antes del subcomando. Consulte [operación](docs/OPERATIONS.md) para recuperación, publicación y alertas de vigencia.

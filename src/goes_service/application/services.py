@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from goes_service.domain.exceptions import RecoverableProductError
@@ -193,6 +195,34 @@ class ProcessingService:
             self.run_repo, self.publisher, self.max_image_age_minutes,
         )
 
+    def restore_publication(self, executions=None) -> tuple[int, int]:
+        """Republish recent successful outputs without recalculating products."""
+        if self.publisher is None:
+            return 0, 0
+        if executions is None:
+            executions = self._executions()
+
+        restored = failed = 0
+        names = dict.fromkeys(
+            item["run_name"] for item in executions if item["plugin_name"] != "manifest"
+        )
+        for name in names:
+            success = self.run_repo.latest_success(name)
+            if not success:
+                continue
+            paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
+            try:
+                if not self.publisher.needs_repair(paths):
+                    continue
+                self.publisher.publish(paths)
+            except (OSError, ValueError):
+                log.exception("No se pudo restaurar la publicación de %s.", name)
+                failed += 1
+                continue
+            restored += 1
+            log.info("Publicación restaurada para %s, observado %s.", name, success["observed_at"])
+        return restored, failed
+
     def preview(self, scans: list[Scan], limit: int = 100) -> list[ProductResult]:
         results: list[ProductResult] = []
         executions = self._executions()
@@ -336,5 +366,6 @@ class ProcessingService:
                 self.scan_repo.set_status(scan.scan_id, ScanStatus.DONE)
                 self.markers.set(scan.scan_id, "DONE")
 
+        self.restore_publication(executions)
         log_freshness(self.freshness(executions))
         return results

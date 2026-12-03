@@ -26,7 +26,10 @@ Con `publishers.filesystem.enabled` activo, los PNG se copian a
 copia se escribe en un archivo temporal y reemplaza el destino al terminar. Si
 falla se registra el producto como fallido y puede reintentarse en otro ciclo.
 Al recuperar un escaneo antiguo, el alias `latest.png` de cada serie fechada
-sigue apuntando a su observación más reciente.
+sigue apuntando a su observación más reciente. Cada ciclo restaura las
+publicaciones que falten a partir de los últimos PNG locales registrados en
+SQLite. Para hacerlo sin consultar NOAA ni recalcular imágenes, ejecute
+`goes-service --config config/settings.yaml publish`.
 
 `goes-service --config config/settings.yaml health` devuelve la edad del PNG
 más reciente de cada solicitud meteorológica activa, calculada desde la hora de

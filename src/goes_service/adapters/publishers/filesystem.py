@@ -19,6 +19,19 @@ class FilesystemPublisher:
         relative = source.resolve().relative_to(self.source_root) if self.source_root else Path(source.name)
         return self.destination / relative
 
+    def needs_repair(self, paths: Iterable[Path]) -> bool:
+        images = [path for path in paths if path.suffix.lower() == ".png"]
+        if not images or not all(path.is_file() and path.stat().st_size > 0 for path in images):
+            return False
+
+        for source in images:
+            target = self.destination_for(source)
+            if not target.is_file() or target.stat().st_size == 0:
+                return True
+            if source.name != "latest.png" and source.stat().st_size != target.stat().st_size:
+                return True
+        return False
+
     def publish(self, paths: Iterable[Path], *, dry_run=False) -> list[Path]:
         sources = [path for path in paths if path.suffix.lower() == ".png"]
         aliases = {path.parent for path in sources if path.name == "latest.png"}

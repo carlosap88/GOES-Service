@@ -41,6 +41,7 @@ def parser():
     sub.add_parser("doctor")
     sub.add_parser("status")
     sub.add_parser("health")
+    sub.add_parser("publish")
     sub.add_parser("products")
     sub.add_parser("config-check")
     sub.add_parser("version")
@@ -124,6 +125,10 @@ def main(argv=None):
                 available_scan_ids=[scan.scan_id for scan in available],
             )
             return print_processing_summary(results, time.monotonic() - started)
+        if args.command == "publish":
+            restored, failed = c.processing_service.restore_publication()
+            console.print(f"Publicaciones restauradas: {restored}. Errores: {failed}.")
+            return 2 if failed else 0
         if args.command == "recover":
             recovered = c.processing_service.recover()
             console.print(f"Escaneos interrumpidos recuperados: {len(recovered)}")
