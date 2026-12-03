@@ -11,3 +11,24 @@ def atomic_write_text(path: Path, content: str) -> None:
         os.replace(temp, path)
     finally:
         if os.path.exists(temp): os.unlink(temp)
+
+
+def update_latest_image(source: Path, destination: Path) -> None:
+    """Copy the newest archived observation to latest.png without rolling it back."""
+    from shutil import copyfile
+    import re
+
+    match = re.fullmatch(r"(.*_)(\d{8}T\d{6}Z)\.png", source.name)
+    if match:
+        prefix = match[1]
+        archives = (
+            path for path in source.parent.iterdir()
+            if path.is_file() and re.fullmatch(re.escape(prefix) + r"\d{8}T\d{6}Z\.png", path.name)
+        )
+        source = max(archives, key=lambda path: path.name, default=source)
+    temporary = destination.with_suffix(".png.part")
+    try:
+        copyfile(source, temporary)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)

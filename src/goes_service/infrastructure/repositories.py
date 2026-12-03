@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from goes_service.core.time import iso_now
-from goes_service.domain.models import ProductResult, Scan, ScanStatus
+from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
 
 from .database import Database
 
@@ -19,7 +19,7 @@ class ScanRepository:
         self,
         scan: Scan,
         status: ScanStatus = ScanStatus.READY,
-    ) -> None:
+    ) -> str:
         now = iso_now()
 
         observed_at = (
@@ -71,6 +71,26 @@ class ScanRepository:
                 ),
             )
 
+            return connection.execute(
+                "SELECT status FROM scans WHERE scan_id = ?", (scan.scan_id,)
+            ).fetchone()["status"]
+
+    def recover_interrupted(self) -> list[str]:
+        """Release interrupted scans while the caller holds the process lock."""
+        with self.db.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            scan_ids = [
+                row["scan_id"] for row in connection.execute(
+                    "SELECT scan_id FROM scans WHERE status = 'processing'"
+                )
+            ]
+            connection.execute(
+                "UPDATE scans SET status = 'ready', updated_at = ?, last_error = ? "
+                "WHERE status = 'processing'",
+                (iso_now(), "Escaneo recuperado tras una interrupción"),
+            )
+        return scan_ids
+
     def ready(self, limit: int = 100):
         """Compatibilidad: devuelve escaneos READY o ERROR."""
         with self.db.connect() as connection:
@@ -91,13 +111,15 @@ class ScanRepository:
         *,
         max_attempts: int,
         limit: int = 100,
+        available_scan_ids: list[str] | None = None,
     ):
         """Devuelve escaneos con al menos un producto realmente pendiente.
 
         Incluye escaneos ``done`` cuando se habilita un producto nuevo que nunca
         fue ejecutado para ellos. Una ejecución se considera terminal cuando su
         estado es ``succeeded`` o ``skipped``. Esto evita reintentos infinitos
-        para entradas que legítimamente no existen en un escaneo.
+        para entradas que legítimamente no existen en un escaneo. El límite de
+        intentos se aplica de forma independiente a cada producto.
 
         Cuando ``latest_only`` está activo, devuelve exclusivamente el escaneo
         pendiente más reciente según ``observed_at`` y, como respaldo,
@@ -106,10 +128,7 @@ class ScanRepository:
         if not products:
             return []
 
-        enabled_table = " UNION ALL ".join(
-            "SELECT ? AS product" if index == 0 else "SELECT ?"
-            for index, _ in enumerate(products)
-        )
+        available = None if available_scan_ids is None else json.dumps(available_scan_ids)
 
         direction = "DESC" if self.latest_only else "ASC"
         effective_limit = 1 if self.latest_only else limit
@@ -118,16 +137,17 @@ class ScanRepository:
             SELECT scans.*
             FROM scans
             WHERE scans.status IN ('ready', 'error', 'done')
-              AND scans.attempts < ?
+              AND (? IS NULL OR scans.scan_id IN (SELECT value FROM json_each(?)))
               AND EXISTS (
                   SELECT 1
-                  FROM ({enabled_table}) AS enabled_products
+                  FROM json_each(?) AS enabled_products
                   WHERE NOT EXISTS (
                       SELECT 1
                       FROM product_runs
                       WHERE product_runs.scan_id = scans.scan_id
-                        AND product_runs.product = enabled_products.product
-                        AND product_runs.status IN ('succeeded', 'skipped')
+                        AND product_runs.product = enabled_products.value
+                        AND (product_runs.status IN ('succeeded', 'skipped')
+                             OR product_runs.attempts >= ?)
                   )
               )
             ORDER BY
@@ -136,7 +156,7 @@ class ScanRepository:
             LIMIT ?
         """
 
-        parameters = [max_attempts, *products, effective_limit]
+        parameters = [available, available, json.dumps(products), max_attempts, effective_limit]
         with self.db.connect() as connection:
             return connection.execute(query, parameters).fetchall()
 
@@ -220,6 +240,34 @@ class RunRepository:
 
             return bool(row and row["status"] == "succeeded")
 
+    def is_pending(self, scan_id: str, product: str, max_attempts: int) -> bool:
+        with self.db.connect() as connection:
+            row = connection.execute(
+                "SELECT status, attempts FROM product_runs WHERE scan_id = ? AND product = ?",
+                (scan_id, product),
+            ).fetchone()
+        return not row or (
+            row["status"] not in {"succeeded", "skipped"} and row["attempts"] < max_attempts
+        )
+
+    def has_failed(self, scan_id: str, products: list[str]) -> bool:
+        with self.db.connect() as connection:
+            return connection.execute(
+                "SELECT 1 FROM product_runs WHERE scan_id = ? AND status = 'failed' "
+                "AND product IN (SELECT value FROM json_each(?)) LIMIT 1",
+                (scan_id, json.dumps(products)),
+            ).fetchone() is not None
+
+    def latest_success(self, product: str):
+        with self.db.connect() as connection:
+            return connection.execute(
+                "SELECT scans.observed_at, product_runs.outputs_json FROM product_runs "
+                "JOIN scans USING (scan_id) WHERE product_runs.product = ? "
+                "AND product_runs.status = 'succeeded' AND scans.observed_at IS NOT NULL "
+                "ORDER BY julianday(scans.observed_at) DESC, product_runs.id DESC LIMIT 1",
+                (product,),
+            ).fetchone()
+
     def save(self, result: ProductResult) -> None:
         now = iso_now()
 
@@ -234,16 +282,19 @@ class RunRepository:
                     finished_at,
                     duration_seconds,
                     message,
-                    outputs_json
+                    outputs_json,
+                    attempts
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 
                 ON CONFLICT(scan_id, product) DO UPDATE SET
                     status = excluded.status,
                     finished_at = excluded.finished_at,
                     duration_seconds = excluded.duration_seconds,
                     message = excluded.message,
-                    outputs_json = excluded.outputs_json
+                    outputs_json = excluded.outputs_json,
+                    attempts = CASE WHEN excluded.status = 'failed'
+                        THEN product_runs.attempts + 1 ELSE 0 END
                 """,
                 (
                     result.scan_id,
@@ -257,5 +308,6 @@ class RunRepository:
                         [str(path) for path in result.outputs],
                         ensure_ascii=False,
                     ),
+                    int(result.status == RunStatus.FAILED),
                 ),
             )

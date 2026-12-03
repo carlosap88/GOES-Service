@@ -22,6 +22,18 @@ El catálogo incluye 57 directorios de reserva: 15 de imágenes multiespectrales
 
 - Ejecutar la matriz de instalación en ambos sistemas y probar la programación con systemd y el Programador de tareas en los equipos destino.
 - Ejecutar al menos 100 escaneos NOAA sin corrupción, comparar True Color con la referencia, verificar 72 horas sin doble ejecución y ensayar caída y rollback.
-- Completar recuperación de escaneos y revalidar estados y reintentos tras interrupción. `recover` es informativo.
-- Conectar la publicación al ciclo o definir explícitamente el consumidor de archivos de salida. El adaptador existe, pero el orquestador no lo invoca.
+- Validar en DIRMA la recuperación de escaneos y la publicación tras una interrupción controlada.
 - Aplicar y verificar los timeouts por producto y la retención de entradas y salidas. El comando `clean` actual limpia temporales y logs.
+
+## Revisión de continuidad operativa
+
+Se implementó la recuperación de PROCESSING, la selección de escaneos locales
+completos, el control de reintentos por producto y la conexión del publicador
+filesystem. Se añadieron alertas de vigencia basadas en la hora de observación,
+verificación del destino de publicación y protección de `latest.png` frente al
+reprocesamiento de escenas anteriores. Consulte [operación](OPERATIONS.md).
+
+La recuperación NOAA está acotada a la ventana configurada. La aceptación aún
+requiere una prueba en DIRMA con datos y credenciales reales, una interrupción
+controlada y verificación de las salidas publicadas. El adaptador actual genera
+alertas locales en logs y permite consultar `health` con un monitor externo.

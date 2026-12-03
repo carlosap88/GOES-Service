@@ -40,6 +40,7 @@ def parser():
             q.add_argument("--latest", action="store_true", help="procesa únicamente el escaneo pendiente más reciente")
     sub.add_parser("doctor")
     sub.add_parser("status")
+    sub.add_parser("health")
     sub.add_parser("products")
     sub.add_parser("config-check")
     sub.add_parser("version")
@@ -86,6 +87,11 @@ def main(argv=None):
         console.print_json(json.dumps(status_payload(c), default=str))
         return 0
 
+    if args.command == "health":
+        report = c.processing_service.freshness()
+        console.print_json(json.dumps(report))
+        return 0 if report["ok"] else 2
+
     with ProcessLock(lock):
         if args.command == "run":
             print_banner("run")
@@ -110,10 +116,17 @@ def main(argv=None):
             limit = 1 if args.latest else args.limit
             console.print("[cyan]Iniciando procesamiento de productos...[/cyan]")
             started = time.monotonic()
-            results = c.processing_service.execute(dry_run=args.dry_run, limit=limit)
+            if not args.dry_run:
+                c.processing_service.recover()
+            available = c.discovery_service.execute(persist=False)
+            results = c.processing_service.execute(
+                dry_run=args.dry_run, limit=limit,
+                available_scan_ids=[scan.scan_id for scan in available],
+            )
             return print_processing_summary(results, time.monotonic() - started)
         if args.command == "recover":
-            console.print("Use workflow.stale_processing_minutes; recuperación automática prevista en timer.")
+            recovered = c.processing_service.recover()
+            console.print(f"Escaneos interrumpidos recuperados: {len(recovered)}")
             return 0
         if args.command == "clean":
             print_banner("clean")

@@ -1,0 +1,161 @@
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from goes_service.adapters.publishers.filesystem import FilesystemPublisher
+from goes_service.application.container import build_container
+from goes_service.application.orchestrator import Orchestrator
+from goes_service.core.atomic import update_latest_image
+from goes_service.core.time import utcnow
+from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
+from goes_service.monitoring.freshness import image_freshness
+from tests.conftest import create_scan
+
+
+def make_image(folder: Path, stamp: str, color: str):
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / f"GOES19_GOES_TRUECOLOR_{stamp}.png"
+    Image.new("RGB", (16, 16), color).save(archive)
+    alias = archive.with_name("latest.png")
+    update_latest_image(archive, alias)
+    return archive, alias
+
+
+def test_restarts_interrupted_scan_and_leaves_terminal_products_alone(settings):
+    marker = create_scan(settings)
+    container = build_container(settings)
+    (scan,) = container.discovery_service.execute()
+    container.scans.set_status(scan.scan_id, ScanStatus.PROCESSING)
+    container.processing_service.markers.set(scan.scan_id, "PROCESSING")
+
+    runner = Orchestrator(container)
+    _, runs = runner.run(skip_download=True)
+    assert [run.status for run in runs] == [RunStatus.SUCCEEDED]
+    done = settings.path("state") / "DONE" / marker.with_suffix(".state").name
+    assert done.exists()
+    assert runner.run(skip_download=True)[1] == []
+    assert done.exists()
+
+
+def test_attempt_limit_is_per_product_and_only_available_scans_are_selected(settings):
+    create_scan(settings)
+    container = build_container(settings)
+    (scan,) = container.discovery_service.execute()
+    container.runs.save(ProductResult("completed", scan.scan_id, RunStatus.SUCCEEDED))
+    container.runs.save(ProductResult("skipped", scan.scan_id, RunStatus.SKIPPED))
+    for _ in range(3):
+        container.runs.save(ProductResult("failed", scan.scan_id, RunStatus.FAILED))
+
+    for product in ("completed", "skipped", "failed"):
+        assert not container.runs.is_pending(scan.scan_id, product, 3)
+    assert container.scans.pending_for_products(
+        ["pending", "failed"], max_attempts=3, available_scan_ids=[]
+    ) == []
+    assert container.scans.pending_for_products(
+        ["failed"], max_attempts=3, available_scan_ids=[scan.scan_id]
+    ) == []
+    assert [r["scan_id"] for r in container.scans.pending_for_products(
+        ["pending", "failed"], max_attempts=3, available_scan_ids=[scan.scan_id]
+    )] == [scan.scan_id]
+
+
+def test_publishing_backfill_never_replaces_latest_with_older_image(settings, tmp_path):
+    source = tmp_path / "output"
+    publisher = FilesystemPublisher(tmp_path / "published", source)
+    peru = source / "PERU" / "GOES19" / "GOES_TRUECOLOR"
+    lima = source / "LIMA" / "GOES19" / "GOES_TRUECOLOR"
+    recent, peru_latest = make_image(peru, "20261203T220000Z", "blue")
+    older, _ = make_image(peru, "20261203T213000Z", "red")
+    regional, lima_latest = make_image(lima, "20261203T220000Z", "green")
+    for files in [(recent, peru_latest), (older, peru_latest), (regional, lima_latest)]:
+        publisher.publish(files)
+
+    assert peru_latest.read_bytes() == recent.read_bytes()
+    assert publisher.destination_for(peru_latest).read_bytes() == recent.read_bytes()
+    assert publisher.destination_for(lima_latest).read_bytes() == regional.read_bytes()
+
+    container = build_container(settings)
+    age = utcnow() - timedelta(minutes=45)
+    container.scans.upsert(Scan("test", recent, observed_at=age))
+    container.runs.save(ProductResult("truecolor@peru", "test", RunStatus.SUCCEEDED, (recent, peru_latest)))
+    row = image_freshness(["truecolor@peru"], container.runs, publisher, 25)["products"][0]
+    assert row["state"] == "stale"
+    publisher.destination_for(peru_latest).unlink()
+    row = image_freshness(["truecolor@peru"], container.runs, publisher, 60)["products"][0]
+    assert row["state"] == "unpublished"
+
+
+def test_failed_publication_preserves_previous_version(tmp_path, monkeypatch):
+    source = tmp_path / "output"
+    publisher = FilesystemPublisher(tmp_path / "published", source)
+    first, latest = make_image(source, "20261203T220000Z", "blue")
+    publisher.publish((first, latest))
+    second, _ = make_image(source, "20261203T221000Z", "red")
+
+    def fail(*args):
+        raise OSError("Publicación interrumpida")
+
+    monkeypatch.setattr("goes_service.adapters.publishers.filesystem.shutil.copy2", fail)
+    with pytest.raises(OSError):
+        publisher.publish((second, latest))
+    assert publisher.destination_for(latest).read_bytes() == first.read_bytes()
+    assert not publisher.destination_for(second).exists()
+
+
+def test_cycle_retries_only_unpublished_product(settings, monkeypatch):
+    settings.raw["publishers"] = {"filesystem": {"enabled": True, "destination": str(settings.path("output") / "public")}}
+    create_scan(settings)
+    container = build_container(settings)
+    processing = container.processing_service
+    processing.products["truecolor"] = {"enabled": True}
+    requests = [
+        {"request_id": domain, "product": {"id": "GOES_TRUECOLOR"}, "domain": {"id": domain}}
+        for domain in ("LIMA", "PERU")
+    ]
+    monkeypatch.setattr(container.request_service, "get_active_requests", lambda: requests)
+    rendered = []
+
+    class Product:
+        def process(self, scan, config, **kwargs):
+            domain = config["domain"]["id"]
+            rendered.append(domain)
+            paths = make_image(settings.path("output") / domain, "20261203T220000Z", "blue")
+            return ProductResult(config["_product_name"], scan.scan_id, RunStatus.SUCCEEDED, paths)
+
+    monkeypatch.setattr(processing.registry, "create", lambda name: Product())
+    real_publish = processing.publisher.publish
+
+    def fail_once(paths):
+        if paths[0].parent.name == "PERU" and rendered.count("PERU") == 1:
+            raise OSError("destino temporalmente inoperativo")
+        return real_publish(paths)
+
+    monkeypatch.setattr(processing.publisher, "publish", fail_once)
+    runner = Orchestrator(container)
+    assert [r.status for r in runner.run(skip_download=True)[1]] == [RunStatus.SUCCEEDED, RunStatus.FAILED]
+    assert [r.status for r in runner.run(skip_download=True)[1]] == [RunStatus.SUCCEEDED]
+    assert rendered == ["LIMA", "PERU", "PERU"]
+    assert runner.run(skip_download=True)[1] == []
+
+
+def test_upgrades_an_existing_database_without_losing_completed_runs(tmp_path):
+    from goes_service.infrastructure.database import Database, SCHEMA
+    from goes_service.infrastructure.repositories import RunRepository
+
+    database = Database(tmp_path / "legacy.sqlite3")
+    with database.connect() as connection:
+        connection.executescript(SCHEMA.replace(
+            "outputs_json TEXT,\n    attempts INTEGER NOT NULL DEFAULT 0,",
+            "outputs_json TEXT,",
+        ))
+        connection.execute(
+            "INSERT INTO product_runs (scan_id, product, status) VALUES (?, ?, ?)",
+            ("previous", "product", "succeeded"),
+        )
+    database.initialize()
+    database.initialize()
+    runs = RunRepository(database)
+    assert runs.has_succeeded("previous", "product")
+    assert not runs.is_pending("previous", "product", 3)

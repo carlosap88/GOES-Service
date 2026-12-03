@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS product_runs (
     duration_seconds REAL,
     message TEXT,
     outputs_json TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
     UNIQUE(scan_id, product)
 );
 
@@ -64,3 +65,7 @@ class Database:
     def initialize(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(product_runs)")}
+            if "attempts" not in columns:
+                conn.execute("ALTER TABLE product_runs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")

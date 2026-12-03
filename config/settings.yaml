@@ -80,9 +80,9 @@ provider:
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
 
-  max_age_minutes: 60
+  hours_back: 3
   future_tolerance_minutes: 10
-  max_scans_per_run: 6
+  max_scans_per_run: 24
 
   timeout_seconds: 1200
   retries: 2
@@ -234,8 +234,11 @@ domain_sources:
 
 
 # =============================================================================
-# PUBLICACIÓN
+# MONITOREO Y PUBLICACIÓN
 # =============================================================================
+
+monitoring:
+  max_image_age_minutes: 25
 
 publishers:
   filesystem:

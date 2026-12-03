@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from goes_service.adapters.publishers.filesystem import FilesystemPublisher
 from goes_service.adapters.providers.noop import NoopProvider
 from goes_service.application.download_factory import build_native_download_provider
 from goes_service.application.services import DiscoveryService, ProcessingService
@@ -163,6 +164,14 @@ def build_container(settings: Settings) -> Container:
 
     workflow = settings.section("workflow")
 
+    filesystem = settings.section("publishers").get("filesystem", {})
+    publisher = None
+    if filesystem.get("enabled"):
+        publisher = FilesystemPublisher(
+            settings.resolve_path(filesystem.get("destination", "./data/published")),
+            source_root=settings.path("output"),
+        )
+
     processing = ProcessingService(
         scan_repo=scans,
         run_repo=runs,
@@ -174,6 +183,8 @@ def build_container(settings: Settings) -> Container:
             workflow.get("continue_on_product_error", True)
         ),
         max_attempts=int(workflow.get("max_attempts", 3)),
+        publisher=publisher,
+        max_image_age_minutes=int(settings.section("monitoring").get("max_image_age_minutes", 25)),
     )
 
     discovery_service = DiscoveryService(

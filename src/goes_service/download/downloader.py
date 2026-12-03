@@ -230,7 +230,10 @@ class Downloader:
             scan.scan_id,
         )
 
-        return ready_path.exists()
+        done_path = self.config.state_dir / "DONE" / f"{scan.satellite.code}_{scan.scan_id}.state"
+        return ready_path.is_file() and (
+            done_path.is_file() or self.storage.scan_is_complete_locally(scan)
+        )
 
     def _log_summary(
         self,

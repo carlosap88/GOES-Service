@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import shutil
 import time
 from pathlib import Path
 from typing import Any, Mapping
@@ -9,6 +8,7 @@ from typing import Any, Mapping
 import numpy as np
 from PIL import Image
 
+from goes_service.core.atomic import update_latest_image
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
@@ -129,14 +129,6 @@ def _atomic_save(path: Path, image: Image.Image) -> None:
     temporary.replace(path)
 
 
-def _atomic_copy(source: Path, destination: Path) -> None:
-    """Actualiza latest.png sin dejar un archivo parcialmente escrito."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".part")
-    shutil.copyfile(source, temporary)
-    temporary.replace(destination)
-
-
 class TrueColorProduct(BaseProduct):
     """Producto TrueColor ABI basado en C01, C02 y C03."""
 
@@ -224,7 +216,7 @@ class TrueColorProduct(BaseProduct):
         image = add_product_header(image, scan, "RGB TRUE COLOR", source_id)
 
         _atomic_save(output, image)
-        _atomic_copy(output, latest)
+        update_latest_image(output, latest)
 
         return ProductResult(
             result_name,

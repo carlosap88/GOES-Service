@@ -40,7 +40,7 @@ class NoaaS3Client:
 
     def get_satellite_files(self, satellite: Satellite, reference_time: datetime) -> list[dict[str, Any]]:
         files: list[dict[str, Any]] = []
-        for hours_ago in range(self.config.hours_back):
+        for hours_ago in range(self.config.hours_back + 1):
             prefix = self.build_prefix(reference_time - timedelta(hours=hours_ago))
             self.logger.info("Consultando %s: s3://%s/%s", satellite.name, satellite.bucket, prefix)
             try:

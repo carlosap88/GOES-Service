@@ -6,6 +6,7 @@ from typing import Any
 from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
+from goes_service.monitoring.freshness import image_freshness, log_freshness
 from goes_service.products.registry import ProductRegistry
 from goes_service.products.single_channel.catalog import (
     get_channel_definition,
@@ -39,8 +40,9 @@ class DiscoveryService:
         scans = list(self.discovery.discover())
         if persist:
             for scan in scans:
-                self.repo.upsert(scan)
-                self.markers.set(scan.scan_id, "READY", str(scan.path))
+                state = self.repo.upsert(scan).upper()
+                if not (self.markers.state_dir / state / f"{scan.scan_id}.state").is_file():
+                    self.markers.set(scan.scan_id, state, str(scan.path))
         return scans
 
 
@@ -55,6 +57,8 @@ class ProcessingService:
         request_service: RequestService,
         continue_on_error: bool = True,
         max_attempts: int = 3,
+        publisher=None,
+        max_image_age_minutes: int = 25,
     ) -> None:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
@@ -64,6 +68,8 @@ class ProcessingService:
         self.request_service = request_service
         self.continue_on_error = continue_on_error
         self.max_attempts = max_attempts
+        self.publisher = publisher
+        self.max_image_age_minutes = max_image_age_minutes
 
     @staticmethod
     def _external_product_id(request: dict[str, Any]) -> str:
@@ -172,13 +178,28 @@ class ProcessingService:
     def enabled_products(self) -> list[str]:
         return [execution["run_name"] for execution in self._executions()]
 
+    def recover(self) -> list[str]:
+        scan_ids = self.scan_repo.recover_interrupted()
+        for scan_id in scan_ids:
+            self.markers.set(scan_id, "READY", "Escaneo recuperado tras una interrupción")
+            log.warning("Escaneo interrumpido recuperado: %s", scan_id)
+        return scan_ids
+
+    def freshness(self, executions=None) -> dict:
+        if executions is None:
+            executions = self._executions()
+        return image_freshness(
+            (item["run_name"] for item in executions if item["plugin_name"] != "manifest"),
+            self.run_repo, self.publisher, self.max_image_age_minutes,
+        )
+
     def preview(self, scans: list[Scan], limit: int = 100) -> list[ProductResult]:
         results: list[ProductResult] = []
         executions = self._executions()
         for scan in scans[:limit]:
             for execution in executions:
                 run_name = execution["run_name"]
-                if self.run_repo.has_succeeded(scan.scan_id, run_name):
+                if not self.run_repo.is_pending(scan.scan_id, run_name, self.max_attempts):
                     continue
                 results.append(
                     ProductResult(
@@ -196,6 +217,7 @@ class ProcessingService:
         *,
         dry_run: bool = False,
         limit: int = 100,
+        available_scan_ids: list[str] | None = None,
     ) -> list[ProductResult]:
         if dry_run:
             return []
@@ -211,6 +233,7 @@ class ProcessingService:
             run_names,
             max_attempts=self.max_attempts,
             limit=limit,
+            available_scan_ids=available_scan_ids,
         )
 
         for row in rows:
@@ -226,7 +249,7 @@ class ProcessingService:
                 plugin_name = execution["plugin_name"]
                 run_name = execution["run_name"]
 
-                if self.run_repo.has_succeeded(scan.scan_id, run_name):
+                if not self.run_repo.is_pending(scan.scan_id, run_name, self.max_attempts):
                     continue
 
                 domain = request["domain"]
@@ -253,6 +276,8 @@ class ProcessingService:
                     )
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
+                    if self.publisher and result.status == RunStatus.SUCCEEDED:
+                        self.publisher.publish(result.outputs)
                     self.run_repo.save(result)
                     results.append(result)
                     log.info(
@@ -299,16 +324,17 @@ class ProcessingService:
                     if not self.continue_on_error:
                         break
 
-            if failed:
+            if failed or self.run_repo.has_failed(scan.scan_id, run_names):
                 self.scan_repo.set_status(
                     scan.scan_id,
                     ScanStatus.ERROR,
                     "uno o más productos fallaron",
-                    increment=True,
+                    increment=failed,
                 )
                 self.markers.set(scan.scan_id, "ERROR")
             else:
                 self.scan_repo.set_status(scan.scan_id, ScanStatus.DONE)
                 self.markers.set(scan.scan_id, "DONE")
 
+        log_freshness(self.freshness(executions))
         return results
