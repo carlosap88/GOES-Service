@@ -89,14 +89,19 @@ def _read_scalar(dataset: Dataset, variable_name: str, file_path: Path) -> float
     return value
 
 
-def remap_variable(file_path: Path, variable_name: str, domain: list[float], resolution: float, projection: AbiProjection) -> np.ndarray:
-    """Remapea una variable ABI sin mostrar mensajes internos heredados."""
+def remap_variable(file_path: Path, variable_name: str, domain: list[float] | None, resolution: float | None, projection: AbiProjection | None) -> np.ndarray:
+    """Lee la grilla nativa si no hay dominio o remapea al dominio geográfico."""
     path = Path(file_path)
     if not path.is_file():
         raise FileNotFoundError(f"No existe el archivo ABI: {path}")
     with Dataset(path, mode="r") as dataset:
         if variable_name not in dataset.variables:
             raise ValueError(f"El archivo no contiene {variable_name!r}: {path}")
+        if domain is None:
+            native = np.ma.asarray(dataset.variables[variable_name][:], dtype=np.float32)
+            return native.filled(np.nan)
+    if projection is None or resolution is None:
+        raise ValueError("La reproyección requiere resolución y parámetros de navegación ABI.")
 
     remap = _load_legacy_remap()
     buffer = io.StringIO()
@@ -117,7 +122,7 @@ def remap_variable(file_path: Path, variable_name: str, domain: list[float], res
     return data
 
 
-def remap_reflectance(file_path: Path, domain: list[float], resolution: float, projection: AbiProjection) -> np.ndarray:
+def remap_reflectance(file_path: Path, domain: list[float] | None, resolution: float | None, projection: AbiProjection | None) -> np.ndarray:
     path = Path(file_path)
     with Dataset(path, mode="r") as dataset:
         if "CMI" in dataset.variables:
@@ -157,7 +162,7 @@ def radiance_to_brightness_temperature(radiance: np.ndarray, *, fk1: float, fk2:
     return temperature
 
 
-def remap_brightness_temperature(file_path: Path, domain: list[float], resolution: float, projection: AbiProjection) -> np.ndarray:
+def remap_brightness_temperature(file_path: Path, domain: list[float] | None, resolution: float | None, projection: AbiProjection | None) -> np.ndarray:
     path = Path(file_path)
     with Dataset(path, mode="r") as dataset:
         if "CMI" in dataset.variables:

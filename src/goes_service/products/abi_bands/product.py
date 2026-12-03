@@ -232,9 +232,14 @@ class SingleChannelProduct(BaseProduct):
                 time.monotonic() - started,
             )
 
-        domain = _domain(config)
-        resolution = _resolution(config)
-        projection = read_projection(source)
+        domain_config = config.get("_domain", config.get("domain"))
+        native = (
+            isinstance(domain_config, Mapping)
+            and str(domain_config.get("projection", "")).strip().upper() == "ABI"
+        )
+        domain = None if native else _domain(config)
+        resolution = None if native else _resolution(config)
+        projection = None if native else read_projection(source)
 
         if channel <= 6:
             data = remap_reflectance(source, domain, resolution, projection)
@@ -245,7 +250,8 @@ class SingleChannelProduct(BaseProduct):
             image = _thermal_image(data, channel, config)
             physical_quantity = "temperatura de brillo"
 
-        image = apply_boundaries(image, domain, self.project_root, config)
+        if domain is not None:
+            image = apply_boundaries(image, domain, self.project_root, config)
         _atomic_save(output, image)
         _atomic_copy(output, latest)
 

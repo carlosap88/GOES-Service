@@ -9,6 +9,8 @@ Lee dominios, productos y solicitudes administradas desde AppSheet.
 
 from __future__ import annotations
 
+import logging
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,8 @@ from typing import Any
 import gspread
 from google.oauth2.service_account import Credentials
 
+
+log = logging.getLogger(__name__)
 
 SCOPES = (
     "https://www.googleapis.com/auth/spreadsheets.readonly",
@@ -133,13 +137,18 @@ class GoogleSheetsRepository:
             if not self._as_bool(product.get("ACTIVO")):
                 continue
 
-            active_requests.append(
-                self._build_request(
-                    request=request,
-                    domain=domain,
-                    product=product,
+            try:
+                normalized = self._build_request(request=request, domain=domain, product=product)
+            except GoogleSheetsRepositoryError as exc:
+                log.warning(
+                    "Solicitud %s, producto %s y dominio %s omitidos: %s",
+                    self._text(request.get("SOLICITUD_ID")),
+                    product_id,
+                    domain_id,
+                    exc,
                 )
-            )
+                continue
+            active_requests.append(normalized)
 
         return active_requests
 
@@ -210,18 +219,7 @@ class GoogleSheetsRepository:
 
             "source": cls._text(product.get("FUENTE")).upper(),
 
-            "domain": {
-                "id": cls._text(domain.get("DOMINIO_ID")),
-                "name": cls._text(domain.get("NOMBRE")),
-                "top": cls._as_float(domain.get("TOP")),
-                "left": cls._as_float(domain.get("LEFT")),
-                "right": cls._as_float(domain.get("RIGHT")),
-                "bottom": cls._as_float(domain.get("BOTTOM")),
-                "resolution": cls._optional_float(
-                    domain.get("RESOLUCION")
-                ),
-                "projection": cls._text(domain.get("PROYECCION")),
-            },
+            "domain": cls._build_domain(domain),
 
             "product": {
                 "id": cls._text(product.get("PRODUCTO_ID")),
@@ -244,6 +242,36 @@ class GoogleSheetsRepository:
                 ),
             },
         }
+
+    @classmethod
+    def _build_domain(cls, row: dict[str, Any]) -> dict[str, Any]:
+        projection = cls._text(row.get("PROYECCION"))
+        domain = {
+            "id": cls._text(row.get("DOMINIO_ID")),
+            "name": cls._text(row.get("NOMBRE")),
+            "projection": projection,
+        }
+        if projection.upper() == "ABI":
+            return dict(domain, top=None, left=None, right=None, bottom=None, resolution=None)
+
+        for field in ("TOP", "LEFT", "RIGHT", "BOTTOM"):
+            try:
+                value = cls._as_float(row.get(field))
+            except GoogleSheetsRepositoryError as exc:
+                raise GoogleSheetsRepositoryError(f"{field}: {exc}") from exc
+            domain[field.lower()] = value
+        if not -90 <= domain["bottom"] < domain["top"] <= 90:
+            raise GoogleSheetsRepositoryError("Los límites BOTTOM y TOP son inválidos.")
+        if not -180 <= domain["left"] < domain["right"] <= 180:
+            raise GoogleSheetsRepositoryError("Los límites LEFT y RIGHT son inválidos.")
+
+        try:
+            resolution = cls._optional_float(row.get("RESOLUCION"))
+        except GoogleSheetsRepositoryError as exc:
+            raise GoogleSheetsRepositoryError(f"RESOLUCION: {exc}") from exc
+        if resolution is not None and (not math.isfinite(resolution) or resolution <= 0):
+            raise GoogleSheetsRepositoryError("RESOLUCION debe ser un número positivo.")
+        return dict(domain, resolution=resolution)
 
     @staticmethod
     def _text(value: Any) -> str:

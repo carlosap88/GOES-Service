@@ -144,6 +144,18 @@ class ProcessingService:
             domain_id = str(domain.get("id", "")).strip()
             if not domain_id:
                 raise ValueError("La solicitud activa no tiene DOMINIO_ID.")
+            if (
+                str(domain.get("projection", "")).strip().upper() == "ABI"
+                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands"}
+            ):
+                log.warning(
+                    "Solicitud %s, producto %s y dominio %s omitidos: "
+                    "el producto aún no admite la grilla nativa ABI.",
+                    request.get("request_id", ""),
+                    external_id,
+                    domain_id,
+                )
+                continue
 
             executions.append(
                 {
