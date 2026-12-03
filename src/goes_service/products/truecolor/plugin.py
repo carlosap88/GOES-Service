@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import BytesIO
 import re
 import time
 from datetime import datetime, timezone
@@ -9,9 +10,11 @@ from typing import Any, Mapping
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from PIL import Image
 
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
+from goes_service.products.common.header import add_product_header
 
 from .processor import compose_truecolor, read_projection, remap_band
 
@@ -103,13 +106,21 @@ class TrueColorProduct(BaseProduct):
             axis.set_ylim(domain[1], domain[3])
             axis.set_axis_off()
 
-            figure.savefig(
-                output,
-                dpi=int(config.get("dpi", 150)),
-                bbox_inches="tight",
-                pad_inches=0,
-            )
-            plt.close(figure)
+            with BytesIO() as buffer:
+                try:
+                    figure.savefig(
+                        buffer,
+                        format="png",
+                        dpi=int(config.get("dpi", 150)),
+                        bbox_inches="tight",
+                        pad_inches=0,
+                    )
+                finally:
+                    plt.close(figure)
+                buffer.seek(0)
+                with Image.open(buffer) as rendered:
+                    image = add_product_header(rendered.convert("RGB"), scan, "RGB TRUE COLOR")
+                image.save(output, format="PNG")
 
             latest = output_dir / f"{slug}_latest.png"
             latest.write_bytes(output.read_bytes())

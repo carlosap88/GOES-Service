@@ -22,16 +22,18 @@ LOGGER = logging.getLogger(__name__)
 
 _LEVELS = ("coastline", "country", "state", "province", "district")
 _LOCAL_LEVELS = ("province", "district")
+_RENDER_DPI = 128
+_REFERENCE_MAP_PIXELS = 1000
 _LEVEL_ALIASES = {
     "province": ("province", "provinces", "admin_2", "admin2", "provincia", "provincias"),
     "district": ("district", "districts", "admin_3", "admin3", "distrito", "distritos"),
 }
 _DEFAULT_STYLES: dict[str, dict[str, Any]] = {
-    "coastline": {"edgecolor": "white", "linewidth": 0.9, "linestyle": "solid"},
-    "country": {"edgecolor": "white", "linewidth": 0.8, "linestyle": "solid"},
-    "state": {"edgecolor": "gold", "linewidth": 1.0, "linestyle": "solid"},
-    "province": {"edgecolor": "white", "linewidth": 0.30, "linestyle": "solid"},
-    "district": {"edgecolor": "white", "linewidth": 0.15, "linestyle": "dotted"},
+    "coastline": {"edgecolor": "white", "linewidth": 1.6, "linestyle": "solid"},
+    "country": {"edgecolor": "white", "linewidth": 1.5, "linestyle": "solid"},
+    "state": {"edgecolor": "gold", "linewidth": 1.1, "linestyle": "solid"},
+    "province": {"edgecolor": "white", "linewidth": 0.75, "linestyle": "solid"},
+    "district": {"edgecolor": "white", "linewidth": 0.45, "linestyle": "dotted"},
 }
 _LAYER_ZORDER = {
     "district": 20,
@@ -119,11 +121,15 @@ def _style(
     level: str,
     boundaries: Mapping[str, Any],
     config: Mapping[str, Any],
+    image_size: tuple[int, int],
 ) -> dict[str, Any]:
     result = dict(_DEFAULT_STYLES[level])
     styles = boundaries.get("styles", config.get("boundary_styles", {}))
     if isinstance(styles, Mapping) and isinstance(styles.get(level), Mapping):
         result.update(styles[level])
+    # Configured widths are pixels for a map with a 1000-pixel short side.
+    scale = min(3.0, max(0.55, (min(image_size) / _REFERENCE_MAP_PIXELS) ** 0.7))
+    result["linewidth"] = float(result["linewidth"]) * scale * 72 / _RENDER_DPI
     result["facecolor"] = "none"
     return result
 
@@ -142,6 +148,7 @@ def _add_natural_earth_layers(
     levels: Sequence[str],
     boundaries: Mapping[str, Any],
     config: Mapping[str, Any],
+    image_size: tuple[int, int],
 ) -> int:
     """Dibuja costa, países y estados/provincias desde Cartopy Natural Earth."""
     natural_earth = boundaries.get("natural_earth", {})
@@ -164,7 +171,7 @@ def _add_natural_earth_layers(
     for level in ("coastline", "country", "state"):
         if level not in levels:
             continue
-        style = _style(level, boundaries, config)
+        style = _style(level, boundaries, config, image_size)
         try:
             axis.add_feature(
                 features[level],
@@ -415,28 +422,22 @@ def apply_boundaries(
             west, south, east, north = (float(value) for value in domain)
             geo_extent = (west, east, south, north)
             figure = plt.figure(
-                figsize=(width / 100.0, height / 100.0),
-                dpi=100.0,
+                figsize=(width / _RENDER_DPI, height / _RENDER_DPI),
+                dpi=_RENDER_DPI,
                 frameon=False,
             )
             try:
                 axis = figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree())
                 axis.set_extent(geo_extent, crs=ccrs.PlateCarree())
                 axis.set_axis_off()
-                axis.imshow(
-                    np.asarray(image.convert("RGB")),
-                    origin="upper",
-                    extent=geo_extent,
-                    transform=ccrs.PlateCarree(),
-                    interpolation="nearest",
-                    zorder=0,
-                )
-                loaded = _add_natural_earth_layers(axis, levels, boundaries, config)
+                axis.set_aspect("auto")
+                image_size = image.size
+                loaded = _add_natural_earth_layers(axis, levels, boundaries, config, image_size)
 
                 for level in _LOCAL_LEVELS:
                     if level not in levels:
                         continue
-                    style = _style(level, boundaries, config)
+                    style = _style(level, boundaries, config, image_size)
                     for path in _discover_paths(level, project_root, boundaries, config):
                         try:
                             geometries = list(Reader(str(path)).geometries())
@@ -453,8 +454,8 @@ def apply_boundaries(
 
                 if loaded:
                     figure.canvas.draw()
-                    rendered = np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8)
-                    rendered_image = Image.fromarray(rendered[:, :, :3], mode="RGB")
+                    overlay = Image.fromarray(np.asarray(figure.canvas.buffer_rgba()))
+                    rendered_image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
             finally:
                 plt.close(figure)
 

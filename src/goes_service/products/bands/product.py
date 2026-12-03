@@ -10,6 +10,7 @@ from PIL import Image
 
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
+from goes_service.products.common.header import add_product_header
 
 
 def _channel_from_name(path: Path) -> int | None:
@@ -77,7 +78,9 @@ def _normalize(array: np.ndarray, low: float, high: float) -> np.ndarray:
     return np.rint(np.clip(scaled, 0.0, 1.0) * 255.0).astype(np.uint8)
 
 
-def _save_gray(path: Path, array: np.ndarray, config: Mapping[str, Any]) -> None:
+def _save_gray(
+    path: Path, array: np.ndarray, config: Mapping[str, Any], scan: Scan, channel: int
+) -> None:
     low = float(config.get("percentile_low", 1.0))
     high = float(config.get("percentile_high", 99.0))
 
@@ -89,6 +92,7 @@ def _save_gray(path: Path, array: np.ndarray, config: Mapping[str, Any]) -> None
 
     path.parent.mkdir(parents=True, exist_ok=True)
     image = Image.fromarray(_normalize(array, low, high), mode="L")
+    image = add_product_header(image, scan, f"BANDA C{channel:02d} GRIS")
     temporary = path.with_suffix(path.suffix + ".part")
     image.save(temporary, format="PNG", optimize=True)
     temporary.replace(path)
@@ -154,7 +158,7 @@ class BandsProduct(BaseProduct):
 
         for channel, output in zip(channels, outputs):
             array = _read_array(files[channel])
-            _save_gray(output, array, config)
+            _save_gray(output, array, config, scan, channel)
 
         return ProductResult(
             self.name,

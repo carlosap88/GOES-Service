@@ -16,29 +16,31 @@ boundaries:
     province: assets/boundaries/peru/province/boundaries.shp
     district: assets/boundaries/peru/district/boundaries.shp
 
+  # linewidth en píxeles a 1000 px en el lado menor del mapa.
+  # GOES-Service ajusta el grosor al tamaño real de cada imagen.
   styles:
     coastline:
       edgecolor: white
-      linewidth: 0.9
+      linewidth: 1.6
       linestyle: solid
 
     country:
       edgecolor: white
-      linewidth: 0.8
+      linewidth: 1.5
       linestyle: solid
 
     # Natural Earth admin_1_states_provinces_lines.
     state:
       edgecolor: gold
-      linewidth: 1.0
+      linewidth: 1.1
       linestyle: solid
 
     province:
       edgecolor: white
-      linewidth: 0.30
+      linewidth: 0.75
       linestyle: solid
 
     district:
       edgecolor: white
-      linewidth: 0.15
+      linewidth: 0.45
       linestyle: dotted

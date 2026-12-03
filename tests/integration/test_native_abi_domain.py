@@ -83,6 +83,6 @@ def test_channel_10_processes_native_grid_without_reprojection(tmp_path):
     assert result.status == RunStatus.SUCCEEDED
     assert result.outputs[0].read_bytes() == result.outputs[1].read_bytes()
     with Image.open(result.outputs[0]) as image:
-        assert image.size == (4, 3)
-        assert image.getpixel((0, 0)) == (0, 0, 0)
-        assert image.getpixel((1, 0)) != (0, 0, 0)
+        assert image.width == 4 and image.height > 3
+        assert image.getpixel((0, image.height - 3)) == (0, 0, 0)
+        assert image.getpixel((1, image.height - 3)) != (0, 0, 0)

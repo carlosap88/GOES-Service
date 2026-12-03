@@ -13,6 +13,7 @@ from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.boundaries import apply_boundaries
+from goes_service.products.common.header import add_product_header
 from goes_service.products.common.overlays import apply_image_overlay
 from goes_service.products.common.remap import (
     read_projection,
@@ -239,6 +240,7 @@ class SimpleWaterVaporProduct(BaseProduct):
                 scale=float(overlay_config.get("scale", 1.08)),
             )
 
+        image = add_product_header(image, scan, "RGB SIMPLE WATER VAPOR", source_id)
         _atomic_save(output, image)
         _atomic_copy(output, latest)
 
