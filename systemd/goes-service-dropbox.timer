@@ -1,0 +1,10 @@
+[Unit]
+Description=Publicar GOES en Dropbox cada cinco minutos
+
+[Timer]
+OnCalendar=*-*-* *:00/5:30
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

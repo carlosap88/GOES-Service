@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+from pathlib import PurePosixPath
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+from dropbox import exceptions, files
+
+from goes_service.adapters.publishers import dropbox
+from goes_service.publication.animation import Animator
+from goes_service.publication.media import publish_media
+
+
+class FakeDropbox:
+    def __init__(self):
+        self.data = {}
+        self.directories = []
+        self.writes = []
+
+    def files_get_metadata(self, path):
+        if path not in self.data:
+            raise exceptions.ApiError(
+                "request", files.GetMetadataError.path(files.LookupError.not_found), None, None,
+            )
+        return SimpleNamespace(content_hash=dropbox._content_hash(io.BytesIO(self.data[path])))
+
+    def files_create_folder_v2(self, path, *, autorename):
+        assert not autorename
+        self.directories.append(path)
+
+    def files_upload(self, data, path, *, mode, autorename, mute, content_hash):
+        assert mode.is_overwrite() and not autorename and mute
+        self.writes.append(path)
+        self.data[path] = data
+        return self.files_get_metadata(path)
+
+
+def test_dropbox_only_replaces_fixed_paths(tmp_path):
+    api = FakeDropbox()
+    publisher = dropbox.DropboxPublisher(api, "/GOES-Service")
+    series = PurePosixPath("PERU/GOES19/GOES_TRUECOLOR")
+    image = tmp_path / "latest.png"
+    image.write_bytes(b"old")
+    assert publisher.publish(image, series)
+    assert not publisher.publish(image, series)
+    image.write_bytes(b"new")
+    assert publisher.publish(image, series)
+
+    video = tmp_path / "animation.mp4"
+    video.write_bytes(b"video")
+    assert publisher.publish(video, series)
+    assert api.data == {
+        "/GOES-Service/PERU/GOES19/GOES_TRUECOLOR/latest.png": b"new",
+        "/GOES-Service/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
+    }
+    assert len(api.writes) == 3
+    historical = tmp_path / "20261203T220000Z.png"
+    historical.write_bytes(b"historic")
+    with pytest.raises(ValueError, match="solo admite"):
+        publisher.publish(historical, series)
+
+
+def test_dropbox_session_uses_overwrite_and_verifies_hash(tmp_path, monkeypatch):
+    monkeypatch.setattr(dropbox, "_CHUNK", 4)
+
+    class SessionDropbox(FakeDropbox):
+        def files_upload_session_start(self, data):
+            self.pending = bytearray(data)
+            return SimpleNamespace(session_id="session")
+
+        def files_upload_session_append_v2(self, data, cursor):
+            assert cursor.offset == len(self.pending)
+            self.pending.extend(data)
+
+        def files_upload_session_finish(self, data, cursor, commit):
+            assert cursor.offset == len(self.pending)
+            assert commit.mode.is_overwrite()
+            self.pending.extend(data)
+            self.data[commit.path] = bytes(self.pending)
+            return self.files_get_metadata(commit.path)
+
+    api = SessionDropbox()
+    publisher = dropbox.DropboxPublisher(api, "/GOES-Service")
+    image = tmp_path / "latest.png"
+    image.write_bytes(b"larger-than-two-chunks")
+    assert publisher.publish(image, PurePosixPath("PERU/GOES19/C01"))
+    assert list(api.data.values()) == [image.read_bytes()]
+
+
+def test_images_publish_even_if_ffmpeg_fails(tmp_path):
+    source = tmp_path / "published"
+    api = FakeDropbox()
+    publisher = dropbox.DropboxPublisher(api, "/GOES-Service")
+    for domain in ("PERU", "LIMA"):
+        path = source / domain / "GOES19" / "GOES_TRUECOLOR"
+        path.mkdir(parents=True)
+        (path / "latest.png").write_bytes(b"new")
+
+    class FailingAnimator:
+        def render(self, source, destination):
+            assert len(api.data) == 2
+            raise OSError("FFmpeg problem")
+
+    report = publish_media(source, tmp_path / "cache", publisher, FailingAnimator())
+    assert report["images"] == 2 and report["errors"] == 2
+
+
+def test_animation_builds_h264_mp4_from_recent_frames(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg/ffprobe are not installed")
+    source = tmp_path / "history"
+    source.mkdir()
+    for stamp, size in [("190000", (200, 100)), ("210000", (100, 200)), ("211000", (201, 103))]:
+        Image.new("RGB", size, "blue").save(source / f"G19_{stamp}_20261203T{stamp}Z.png")
+    Image.new("RGB", (200, 100), "red").save(source / "latest.png")
+    animator = Animator(ffmpeg, 60, 12, 4, 128)
+    output = animator.render(source, tmp_path / "cache")
+    assert output is not None and output.is_file()
+    probe = subprocess.check_output([
+        ffprobe, "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name,nb_frames", "-of", "default=nw=1", str(output),
+    ], text=True)
+    assert "codec_name=h264" in probe and "nb_frames=2" in probe
+    mtime = output.stat().st_mtime_ns
+    assert animator.render(source, output.parent).stat().st_mtime_ns == mtime

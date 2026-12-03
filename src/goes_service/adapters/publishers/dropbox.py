@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from getpass import getpass
+from pathlib import Path, PurePosixPath
+from typing import BinaryIO
+
+from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
+
+_SCOPES = ["files.content.write", "files.metadata.read"]
+_CHUNK = 4 * 1024 * 1024
+
+
+def _content_hash(stream: BinaryIO) -> str:
+    result = hashlib.sha256()
+    for block in iter(lambda: stream.read(_CHUNK), b""):
+        result.update(hashlib.sha256(block).digest())
+    stream.seek(0)
+    return result.hexdigest()
+
+
+def authorize(app_key: str, credentials_file: Path) -> None:
+    if credentials_file.exists():
+        raise FileExistsError(f"Ya existe una autorización en {credentials_file}.")
+    flow = DropboxOAuth2FlowNoRedirect(
+        app_key, token_access_type="offline", use_pkce=True, scope=_SCOPES, timeout=30,
+    )
+    print(f"Abra este enlace e inicie sesión en Dropbox:\n{flow.start()}")
+    code = getpass("Código de autorización de Dropbox: ").strip()
+    result = flow.finish(code)
+    if not result.refresh_token:
+        raise ValueError("Dropbox no devolvió el token de renovación.")
+    credentials_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(credentials_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump({"app_key": app_key, "refresh_token": result.refresh_token}, handle)
+
+
+class DropboxPublisher:
+    def __init__(self, client: Dropbox, root: str):
+        self.client = client
+        self.root = PurePosixPath(root)
+        if self.root.anchor != "/" or len(self.root.parts) < 2 or ".." in self.root.parts:
+            raise ValueError("La carpeta Dropbox debe ser una ruta como /GOES-Service.")
+        self._directories: set[str] = set()
+
+    @classmethod
+    def from_credentials(cls, credentials_file: Path, root: str):
+        credentials = json.loads(credentials_file.read_text(encoding="utf-8"))
+        client = Dropbox(
+            app_key=credentials["app_key"],
+            oauth2_refresh_token=credentials["refresh_token"],
+            timeout=30,
+            max_retries_on_error=2,
+            max_retries_on_rate_limit=0,
+        )
+        return cls(client, root)
+
+    def _ensure_directory(self, directory: PurePosixPath) -> None:
+        for parent in (*reversed(directory.parents), directory):
+            key = parent.as_posix()
+            if parent == PurePosixPath("/") or key in self._directories:
+                continue
+            try:
+                self.client.files_create_folder_v2(key, autorename=False)
+            except exceptions.ApiError as exc:
+                error = exc.error
+                if not error.is_path():
+                    raise
+                write_error = error.get_path()
+                if not write_error.is_conflict() or not write_error.get_conflict().is_folder():
+                    raise
+            self._directories.add(key)
+
+    def _upload(self, stream: BinaryIO, key: str, checksum: str):
+        options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)
+        first = stream.read(_CHUNK)
+        block = stream.read(_CHUNK)
+        if not block:
+            return self.client.files_upload(first, key, content_hash=checksum, **options)
+
+        session = self.client.files_upload_session_start(first)
+        offset = len(first)
+        commit = files.CommitInfo(key, **options)
+        while block:
+            cursor = files.UploadSessionCursor(session.session_id, offset)
+            following = stream.read(_CHUNK)
+            if not following:
+                return self.client.files_upload_session_finish(block, cursor, commit)
+            self.client.files_upload_session_append_v2(block, cursor)
+            offset += len(block)
+            block = following
+
+    def publish(self, source: Path, series: PurePosixPath) -> bool:
+        if source.name not in {"latest.png", "animation.mp4"}:
+            raise ValueError("Dropbox solo admite latest.png y animation.mp4 en la publicación GOES.")
+        if series.is_absolute() or len(series.parts) != 3 or ".." in series.parts:
+            raise ValueError("La serie debe identificar dominio, satélite y producto.")
+        remote = self.root / series / source.name
+        key = remote.as_posix()
+
+        with source.open("rb") as stream:
+            if os.fstat(stream.fileno()).st_size == 0:
+                raise ValueError(f"Archivo de publicación vacío: {source.name}")
+            checksum = _content_hash(stream)
+            try:
+                metadata = self.client.files_get_metadata(key)
+            except exceptions.ApiError as exc:
+                if not exc.error.is_path() or not exc.error.get_path().is_not_found():
+                    raise
+            else:
+                if getattr(metadata, "content_hash", None) == checksum:
+                    return False
+            self._ensure_directory(remote.parent)
+            uploaded = self._upload(stream, key, checksum)
+            if uploaded.content_hash != checksum:
+                raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
+        return True

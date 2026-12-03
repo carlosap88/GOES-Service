@@ -10,7 +10,7 @@ from goes_service.application.container import build_container
 from goes_service.application.orchestrator import Orchestrator
 from goes_service.core.config import load_settings
 from goes_service.core.locking import ProcessLock
-from goes_service.core.errors import ConfigurationError
+from goes_service.core.errors import ConfigurationError, LockError
 from goes_service.core.logging import configure_logging
 from goes_service.monitoring.doctor import run_doctor
 from goes_service.monitoring.retention import remove_older_than
@@ -42,6 +42,9 @@ def parser():
     sub.add_parser("status")
     sub.add_parser("health")
     sub.add_parser("publish")
+    sub.add_parser("publish-media")
+    authorize = sub.add_parser("dropbox-authorize")
+    authorize.add_argument("--app-key", required=True)
     sub.add_parser("products")
     sub.add_parser("config-check")
     sub.add_parser("version")
@@ -79,6 +82,42 @@ def main(argv=None):
             state = "enabled" if enabled else "disabled"
             console.print(f"{marker} [bold]{name}[/bold]: {state} [dim][{cfg.get('plugin')}][/dim]")
         return 0
+
+    if args.command in {"dropbox-authorize", "publish-media"}:
+        try:
+            import dropbox as dropbox_sdk  # noqa: F401
+        except ModuleNotFoundError:
+            console.print("Instale el extra de Dropbox: python -m pip install -e '.[dropbox]'")
+            return 2
+
+    if args.command == "dropbox-authorize":
+        from goes_service.adapters.publishers.dropbox import authorize
+
+        dropbox = s.section("publishers").get("dropbox", {})
+        credentials = s.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json"))
+        try:
+            authorize(args.app_key, credentials)
+        except FileExistsError as exc:
+            console.print(str(exc), markup=False)
+            return 2
+        except Exception:
+            console.print("Falló la autorización de Dropbox. Compruebe el App key, los permisos y el código.")
+            return 2
+        console.print("Autorización de Dropbox guardada.")
+        return 0
+
+    if args.command == "publish-media":
+        from goes_service.publication.media import run_media
+
+        configure_logging(s.path("logs") / "dropbox", str(s.section("service").get("log_level", "INFO")))
+        try:
+            with ProcessLock(s.path("state") / "dropbox-media.lock"):
+                report = run_media(s)
+        except (OSError, ValueError, KeyError, LockError) as exc:
+            console.print(str(exc), markup=False)
+            return 2
+        console.print_json(json.dumps(report))
+        return 2 if report["errors"] or not report["series"] else 0
 
     lock_value = s.section("service").get("lock_file", "./runtime/goes-service.lock")
     lock = s.resolve_path(lock_value)

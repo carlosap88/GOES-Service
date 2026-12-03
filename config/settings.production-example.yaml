@@ -114,6 +114,18 @@ publishers:
     type: filesystem
     destination: ./data/published
 
+  dropbox:
+    enabled: false
+    credentials_file: secrets/dropbox.credentials.json
+    folder: /GOES-Service
+
+animation:
+  ffmpeg: ffmpeg
+  history_minutes: 120
+  max_frames: 12
+  fps: 4
+  max_dimension: 1280
+
 retention:
   input_days: 3
   output_days: 30

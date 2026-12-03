@@ -43,3 +43,72 @@ Para revisar la continuidad en servidor, consulte el temporizador, el journal y
 el informe `health`. Valide la recuperación con una interrupción controlada en
 un entorno de prueba. Registre los tiempos de observación, descarga y publicación
 antes y después de la recuperación.
+
+## Dropbox y animaciones
+
+El temporizador `goes-service-dropbox.timer` es independiente del ciclo de
+descarga NOAA. Primero sincroniza las últimas imágenes de todas las series y
+después renderiza sus animaciones. Lee los PNG del publicador local y usa la
+estructura `<dominio>/<satélite>/<producto>`. En Dropbox mantiene dos rutas
+fijas por serie, `latest.png` y `animation.mp4`, mediante reemplazo sin
+renombrado automático. Compara la huella de Dropbox antes de enviar archivos y
+verifica la huella devuelta después de subirlos. Los PNG fechados, los NetCDF
+y los fotogramas temporales quedan en DIRMA.
+
+### Autorizar una cuenta
+
+1. Cree una aplicación en la [consola de Dropbox](https://www.dropbox.com/developers/apps).
+   Seleccione **Scoped access**, **App folder** y los permisos
+   `files.content.write` y `files.metadata.read`. Guarde los permisos y copie
+   el **App key**.
+2. Instale FFmpeg y el extra de Dropbox en el entorno virtual del proyecto.
+
+   ```bash
+   sudo apt update && sudo apt install ffmpeg
+   .venv/bin/python -m pip install -e '.[dropbox]'
+   ```
+
+3. Guarde la configuración de Dropbox en una copia local y autorice desde
+   la terminal del usuario que ejecutará el servicio.
+
+   ```bash
+   cp -n config/settings.yaml config/settings.site.yaml
+   .venv/bin/goes-service --config config/settings.site.yaml dropbox-authorize --app-key SU_APP_KEY
+   ```
+
+   Abra el enlace, apruebe la conexión y pegue el código en esa misma terminal.
+   La configuración incluida guarda la autorización en
+   `secrets/dropbox.credentials.json`. El SDK renueva el acceso durante las
+   ejecuciones programadas. El archivo queda fuera de Git.
+
+4. Establezca `publishers.dropbox.enabled: true` en `config/settings.site.yaml`.
+   Mantenga habilitado `publishers.filesystem` y ejecute una primera prueba.
+
+   ```bash
+   .venv/bin/goes-service --config config/settings.site.yaml publish-media
+   ```
+
+   Con una aplicación **App folder**, `/GOES-Service` es relativa a su carpeta
+   asignada en Dropbox, normalmente `Apps/<nombre de la app>/GOES-Service`.
+
+### Programar en Ubuntu
+
+Desde su clon operativo, ejecute `bash scripts/install-dropbox-timer.sh config/settings.site.yaml` con la
+cuenta habitual de GOES-Service. El script configura las unidades para ese clon
+y activa la ejecución cada cinco minutos. Para la instalación empaquetada bajo
+`/opt`, el instalador ya copia las unidades. Una vez configurado
+`/etc/goes-service/settings.yaml`, active el temporizador con
+`sudo systemctl enable --now goes-service-dropbox.timer`.
+
+```bash
+systemctl list-timers goes-service-dropbox.timer
+sudo journalctl -u goes-service-dropbox.service -n 60 --no-pager
+```
+
+Por defecto, las animaciones usan hasta 12 PNG dentro de los 120 minutos
+anteriores a la última escena, ordenados por hora de observación. El vídeo
+H.264 usa 4 fotogramas por segundo y un lado máximo de 1280 px. Se requieren
+al menos dos escenas. Si falla FFmpeg o la subida, la versión remota existente
+permanece disponible. Se publica la imagen aunque falle la animación. Puede
+ajustar estos valores en `animation`. El historial de versiones que gestiona
+Dropbox depende de la cuenta y es independiente de los dos archivos activos.

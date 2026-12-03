@@ -19,6 +19,8 @@ logs/
 
 # Outputs
 data/output/
+data/published/*
+!data/published/.gitkeep
 data/cache/
 data/temp/
 

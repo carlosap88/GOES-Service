@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image, ImageOps
+
+from goes_service.core.atomic import atomic_write_text
+
+_FRAME_NAME = re.compile(r".*_(\d{8}T\d{6}Z)\.png")
+
+
+class Animator:
+    def __init__(self, ffmpeg: str, history_minutes: int, max_frames: int, fps: int, max_dimension: int):
+        if history_minutes < 1 or max_frames < 2 or fps < 1 or max_dimension < 2:
+            raise ValueError("Configuración de animación inválida.")
+        self.ffmpeg = ffmpeg
+        self.history_minutes = history_minutes
+        self.max_frames = max_frames
+        self.fps = fps
+        self.max_dimension = max_dimension
+
+    def _frames(self, source: Path) -> list[Path]:
+        observed = {}
+        for path in sorted(source.glob("*.png")):
+            match = _FRAME_NAME.fullmatch(path.name)
+            if not match or not path.is_file():
+                continue
+            try:
+                timestamp = datetime.strptime(match[1], "%Y%m%dT%H%M%SZ")
+            except ValueError:
+                continue
+            observed[timestamp] = path
+
+        if not observed:
+            return []
+        cutoff = max(observed) - timedelta(minutes=self.history_minutes)
+        return [observed[timestamp] for timestamp in sorted(observed) if timestamp >= cutoff][-self.max_frames:]
+
+    def render(self, source: Path, destination: Path) -> Path | None:
+        frames = self._frames(source)
+        if len(frames) < 2:
+            return None
+
+        output = destination / "animation.mp4"
+        signature_file = destination / "frames.json"
+        signature = json.dumps({
+            "frames": [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in frames],
+            "fps": self.fps,
+            "max_dimension": self.max_dimension,
+        })
+        if output.is_file() and output.stat().st_size and signature_file.is_file():
+            if signature_file.read_text(encoding="utf-8") == signature:
+                return output
+
+        with Image.open(frames[-1]) as latest:
+            ratio = min(1.0, self.max_dimension / max(latest.size))
+            size = tuple(max(2, int(length * ratio) // 2 * 2) for length in latest.size)
+
+        destination.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="frames-", dir=destination) as temporary:
+            folder = Path(temporary)
+            for index, path in enumerate(frames):
+                with Image.open(path) as image:
+                    frame = ImageOps.pad(image.convert("RGB"), size, Image.Resampling.LANCZOS)
+                    frame.save(folder / f"frame-{index:04}.png")
+
+            video = folder / "animation.mp4"
+            subprocess.run(
+                [
+                    self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-framerate", str(self.fps), "-i", str(folder / "frame-%04d.png"),
+                    "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "24",
+                    "-pix_fmt", "yuv420p", "-threads", "1", "-movflags", "+faststart", str(video),
+                ],
+                check=True,
+                timeout=180,
+            )
+            if not video.stat().st_size:
+                raise OSError("FFmpeg produjo un MP4 vacío.")
+            video.replace(output)
+        atomic_write_text(signature_file, signature)
+        return output
