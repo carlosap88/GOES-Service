@@ -28,6 +28,14 @@ class Settings:
 
         return value
 
+    @property
+    def project_root(self) -> Path:
+        value = self.section("service").get("project_root")
+        if not value:
+            return self.source.parent.parent
+        path = Path(os.path.expandvars(str(value))).expanduser()
+        return (self.source.parent / path).resolve()
+
     def resolve_path(self, value: str | Path) -> Path:
         """Resuelve una ruta respecto a la raíz del proyecto."""
 
@@ -38,7 +46,7 @@ class Settings:
         if expanded.is_absolute():
             return expanded.resolve()
 
-        project_root = self.source.parent.parent
+        project_root = self.project_root
         return (project_root / expanded).resolve()
 
     def path(self, name: str) -> Path:

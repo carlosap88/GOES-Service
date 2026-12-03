@@ -78,7 +78,6 @@ def _build_provider(settings: Settings, provider_config: dict):
 
 def _build_request_service(
     settings: Settings,
-    project_root,
 ) -> RequestService:
     sheets = settings.section("google_sheets")
 
@@ -94,7 +93,7 @@ def _build_request_service(
             "google_sheets.credentials_file no puede estar vacío."
         )
 
-    credentials_file = project_root / credentials_value
+    credentials_file = settings.resolve_path(credentials_value)
 
     config = GoogleSheetsConfig(
         spreadsheet_id=str(sheets.get("spreadsheet_id", "")).strip(),
@@ -115,7 +114,7 @@ def _build_request_service(
 
 
 def build_container(settings: Settings) -> Container:
-    project_root = settings.source.parent.parent
+    project_root = settings.project_root
 
     for name in (
         "input",
@@ -160,7 +159,7 @@ def build_container(settings: Settings) -> Container:
 
     markers = MarkerStore(settings.path("state"))
     registry = ProductRegistry(project_root, settings.path("output"))
-    request_service = _build_request_service(settings, project_root)
+    request_service = _build_request_service(settings)
 
     workflow = settings.section("workflow")
 

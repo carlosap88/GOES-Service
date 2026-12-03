@@ -56,6 +56,12 @@ products:
     boundary_level: automatic
     boundary_country: peru
 
+  single_channel:
+    enabled: true
+    plugin: single_channel
+    output_subdir: single_channel
+    timeout_seconds: 1800
+
   band09_alt:
     enabled: true
     plugin: band09_alt
@@ -116,3 +122,9 @@ retention:
   output_days: 30
   temp_hours: 24
   logs_days: 30
+
+domain_sources:
+  directory: ./domains
+
+google_sheets:
+  enabled: false

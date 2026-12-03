@@ -6,7 +6,7 @@
 #   config/settings.yaml
 #
 # Validación:
-#   goes-service doctor --config config/settings.yaml
+#   goes-service --config config/settings.yaml doctor
 #
 # Ejecución:
 #   goes-service run

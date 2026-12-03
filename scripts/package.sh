@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT=$(basename "$PWD")
-cd ..
-zip -qr "${ROOT}.zip" "$ROOT" -x '*/.venv/*' '*/__pycache__/*' '*/.pytest_cache/*' '*/runtime/*' '*/logs/*'
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+VERSION=$(git show HEAD:VERSION)
+git archive --format=zip --prefix="GOES_Service_$VERSION/" \
+    --output="../GOES_Service_$VERSION.zip" HEAD

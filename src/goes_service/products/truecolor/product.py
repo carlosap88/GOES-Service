@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import re
 import shutil
+import textwrap
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
 import numpy as np
-from PIL import Image
+from matplotlib import get_data_path
+from PIL import Image, ImageDraw, ImageFont
 
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
@@ -121,6 +124,35 @@ def _domain(config: Mapping[str, Any]) -> list[float]:
     return domain
 
 
+def _add_header(
+    image: Image.Image, satellite: str, source_id: str, observed_at: datetime
+) -> Image.Image:
+    platform = re.fullmatch(r"(?:GOES[-_ ]?|G)(\d{2})", satellite.strip(), re.I)
+    if platform is None:
+        platform = re.fullmatch(r"GOES[-_]?(\d{2})", source_id, re.I)
+    label = f"GOES-{platform[1]}" if platform else source_id
+    utc = observed_at.replace(tzinfo=observed_at.tzinfo or timezone.utc).astimezone(timezone.utc)
+    lima = utc.astimezone(timezone(timedelta(hours=-5)))
+    title = f"{label} ABI RGB TRUE COLOR {utc:%Y-%m-%d %H:%M} UTC (Local LIM {lima:%H:%M}) | DIRMA - FAP"
+
+    font_path = Path(get_data_path()) / "fonts" / "ttf" / "DejaVuSansMono.ttf"
+    font = ImageFont.truetype(str(font_path), size=max(12, round(image.width * 0.021)))
+    padding = max(3, round(font.size * 0.45))
+    available_width = max(1, image.width - 2 * padding)
+    if font.getlength(title) > available_width and font.size > 12:
+        size = max(12, int(font.size * available_width / font.getlength(title)))
+        font = ImageFont.truetype(str(font_path), size=size)
+    columns = max(1, int((image.width - 2 * padding) / font.getlength("M")))
+    lines = textwrap.fill(title, width=columns)
+    draw = ImageDraw.Draw(image)
+    _, top, _, bottom = draw.multiline_textbbox((0, 0), lines, font=font)
+    header_height = bottom - top + 2 * padding
+    result = Image.new("RGB", (image.width, image.height + header_height), "black")
+    result.paste(image, (0, header_height))
+    ImageDraw.Draw(result).multiline_text((padding, padding - top), lines, font=font, fill="white")
+    return result
+
+
 def _atomic_save(path: Path, image: Image.Image) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".part")
@@ -220,6 +252,7 @@ class TrueColorProduct(BaseProduct):
         pixels = np.rint(np.clip(data, 0.0, 1.0) * 255.0).astype(np.uint8)
         image = Image.fromarray(pixels, mode="RGB")
         image = apply_boundaries(image, domain, self.project_root, config)
+        image = _add_header(image, scan.satellite, source_id, observation_time)
 
         _atomic_save(output, image)
         _atomic_copy(output, latest)

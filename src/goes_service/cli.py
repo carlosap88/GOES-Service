@@ -4,13 +4,13 @@ import argparse
 import json
 import time
 from datetime import timedelta
-from pathlib import Path
 
 from goes_service import __version__
 from goes_service.application.container import build_container
 from goes_service.application.orchestrator import Orchestrator
 from goes_service.core.config import load_settings
 from goes_service.core.locking import ProcessLock
+from goes_service.core.errors import ConfigurationError
 from goes_service.core.logging import configure_logging
 from goes_service.monitoring.doctor import run_doctor
 from goes_service.monitoring.retention import remove_older_than
@@ -53,9 +53,11 @@ def main(argv=None):
         console.print(__version__)
         return 0
 
-    s = load_settings(args.config)
-    configure_logging(s.path("logs"), str(s.section("service").get("log_level", "INFO")))
-    c = build_container(s)
+    try:
+        s = load_settings(args.config)
+    except ConfigurationError as exc:
+        console.print(str(exc), markup=False)
+        return 2
 
     if args.command == "config-check":
         console.print(f"[bold green]Configuración válida:[/bold green] {s.source}")
@@ -67,9 +69,6 @@ def main(argv=None):
             marker = "[bold green]OK[/bold green]" if item.ok else "[bold red]FAIL[/bold red]"
             console.print(f"{marker}  [bold]{item.name}[/bold] — {item.detail}")
         return 0 if all(item.ok for item in checks) else 2
-    if args.command == "status":
-        console.print_json(json.dumps(status_payload(c), default=str))
-        return 0
     if args.command == "products":
         print_banner("products")
         for name, cfg in s.section("products").items():
@@ -80,9 +79,12 @@ def main(argv=None):
         return 0
 
     lock_value = s.section("service").get("lock_file", "./runtime/goes-service.lock")
-    lock = Path(lock_value)
-    if not lock.is_absolute():
-        lock = s.source.parent.parent / lock
+    lock = s.resolve_path(lock_value)
+    configure_logging(s.path("logs"), str(s.section("service").get("log_level", "INFO")))
+    c = build_container(s)
+    if args.command == "status":
+        console.print_json(json.dumps(status_payload(c), default=str))
+        return 0
 
     with ProcessLock(lock):
         if args.command == "run":
