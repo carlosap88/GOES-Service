@@ -112,3 +112,17 @@ al menos dos escenas. Si falla FFmpeg o la subida, la versión remota existente
 permanece disponible. Se publica la imagen aunque falle la animación. Puede
 ajustar estos valores en `animation`. El historial de versiones que gestiona
 Dropbox depende de la cuenta y es independiente de los dos archivos activos.
+
+### Listar carpetas Dropbox
+
+Para consultar las carpetas de la aplicación publicadora, ejecute
+`goes-service --config config/settings.site.yaml dropbox-list --recursive`.
+Puede indicar una carpeta con `--path /GOES-Service`.
+
+Para inventariar la cuenta completa, cree una aplicación separada con acceso
+**Full Dropbox** y habilite solamente `files.metadata.read`. Autorice esa
+aplicación con `dropbox-authorize --inventory --app-key SU_APP_KEY` y consulte
+su raíz con `dropbox-list --inventory`. Agregue `--recursive` para incluir
+subcarpetas. La autorización de inventario se guarda en
+`secrets/dropbox-inventory.credentials.json`. El publicador sigue utilizando
+su propia autorización.

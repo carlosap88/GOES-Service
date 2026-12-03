@@ -45,6 +45,11 @@ def parser():
     sub.add_parser("publish-media")
     authorize = sub.add_parser("dropbox-authorize")
     authorize.add_argument("--app-key", required=True)
+    authorize.add_argument("--inventory", action="store_true", help="autorizar solo lectura de metadatos")
+    folders = sub.add_parser("dropbox-list")
+    folders.add_argument("--inventory", action="store_true", help="usar la autorización separada de inventario")
+    folders.add_argument("--path", default="/", help="carpeta inicial relativa a la raíz autorizada")
+    folders.add_argument("--recursive", action="store_true")
     sub.add_parser("products")
     sub.add_parser("config-check")
     sub.add_parser("version")
@@ -83,20 +88,42 @@ def main(argv=None):
             console.print(f"{marker} [bold]{name}[/bold]: {state} [dim][{cfg.get('plugin')}][/dim]")
         return 0
 
-    if args.command in {"dropbox-authorize", "publish-media"}:
+    if args.command in {"dropbox-authorize", "dropbox-list", "publish-media"}:
         try:
             import dropbox as dropbox_sdk  # noqa: F401
         except ModuleNotFoundError:
             console.print("Instale el extra de Dropbox: python -m pip install -e '.[dropbox]'")
             return 2
 
-    if args.command == "dropbox-authorize":
-        from goes_service.adapters.publishers.dropbox import authorize
+    if args.command in {"dropbox-authorize", "dropbox-list"}:
+        from goes_service.adapters.publishers.dropbox import authorize, list_folders
 
         dropbox = s.section("publishers").get("dropbox", {})
         credentials = s.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json"))
+        if args.inventory:
+            inventory_file = s.resolve_path("secrets/dropbox-inventory.credentials.json")
+            if credentials == inventory_file:
+                console.print("El archivo de inventario debe ser distinto al del publicador.")
+                return 2
+            credentials = inventory_file
+
+        if args.command == "dropbox-list":
+            try:
+                paths = list_folders(credentials, args.path, recursive=args.recursive)
+            except (OSError, ValueError) as exc:
+                console.print(str(exc), markup=False)
+                return 2
+            except Exception:
+                console.print("Dropbox no pudo listar esa ruta. Revise la autorización y la ruta solicitada.")
+                return 2
+            for path in paths:
+                console.print(path, markup=False, highlight=False)
+            if not paths:
+                console.print("No hay subcarpetas en esa ruta.")
+            return 0
+
         try:
-            authorize(args.app_key, credentials)
+            authorize(args.app_key, credentials, inventory=args.inventory)
         except FileExistsError as exc:
             console.print(str(exc), markup=False)
             return 2

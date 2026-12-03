@@ -21,11 +21,11 @@ def _content_hash(stream: BinaryIO) -> str:
     return result.hexdigest()
 
 
-def authorize(app_key: str, credentials_file: Path) -> None:
+def authorize(app_key: str, credentials_file: Path, *, inventory: bool = False) -> None:
     if credentials_file.exists():
         raise FileExistsError(f"Ya existe una autorización en {credentials_file}.")
     flow = DropboxOAuth2FlowNoRedirect(
-        app_key, token_access_type="offline", use_pkce=True, scope=_SCOPES, timeout=30,
+        app_key, token_access_type="offline", use_pkce=True, scope=["files.metadata.read"] if inventory else _SCOPES, timeout=30,
     )
     print(f"Abra este enlace e inicie sesión en Dropbox:\n{flow.start()}")
     code = getpass("Código de autorización de Dropbox: ").strip()
@@ -38,6 +38,33 @@ def authorize(app_key: str, credentials_file: Path) -> None:
         json.dump({"app_key": app_key, "refresh_token": result.refresh_token}, handle)
 
 
+def _authenticated_client(credentials_file: Path) -> Dropbox:
+    credentials = json.loads(credentials_file.read_text(encoding="utf-8"))
+    return Dropbox(
+        app_key=credentials["app_key"],
+        oauth2_refresh_token=credentials["refresh_token"],
+        timeout=30,
+        max_retries_on_error=2,
+        max_retries_on_rate_limit=0,
+    )
+
+
+def list_folders(credentials_file: Path, path: str, *, recursive: bool = False) -> list[str]:
+    """List folder paths relative to the authorized Dropbox root."""
+    if not path.startswith("/"):
+        raise ValueError("Use una ruta Dropbox que empiece con /.")
+    with _authenticated_client(credentials_file) as client:
+        page = client.files_list_folder(path.rstrip("/"), recursive=recursive)
+        result = []
+        while True:
+            result.extend(
+                entry.path_display for entry in page.entries if isinstance(entry, files.FolderMetadata)
+            )
+            if not page.has_more:
+                return sorted(result, key=str.casefold)
+            page = client.files_list_folder_continue(page.cursor)
+
+
 class DropboxPublisher:
     def __init__(self, client: Dropbox, root: str):
         self.client = client
@@ -48,15 +75,7 @@ class DropboxPublisher:
 
     @classmethod
     def from_credentials(cls, credentials_file: Path, root: str):
-        credentials = json.loads(credentials_file.read_text(encoding="utf-8"))
-        client = Dropbox(
-            app_key=credentials["app_key"],
-            oauth2_refresh_token=credentials["refresh_token"],
-            timeout=30,
-            max_retries_on_error=2,
-            max_retries_on_rate_limit=0,
-        )
-        return cls(client, root)
+        return cls(_authenticated_client(credentials_file), root)
 
     def _ensure_directory(self, directory: PurePosixPath) -> None:
         for parent in (*reversed(directory.parents), directory):

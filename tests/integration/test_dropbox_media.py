@@ -129,3 +129,45 @@ def test_animation_builds_h264_mp4_from_recent_frames(tmp_path):
     assert "codec_name=h264" in probe and "nb_frames=2" in probe
     mtime = output.stat().st_mtime_ns
     assert animator.render(source, output.parent).stat().st_mtime_ns == mtime
+
+
+def test_inventory_lists_folder_pages_without_writes(tmp_path, monkeypatch):
+    class ListingDropbox:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def files_list_folder(self, path, *, recursive):
+            assert path == "" and recursive
+            folder = files.FolderMetadata(name="GOES", id="id:goes", path_display="/GOES")
+            return SimpleNamespace(entries=[SimpleNamespace(), folder], has_more=True, cursor="second")
+
+        def files_list_folder_continue(self, cursor):
+            assert cursor == "second"
+            folder = files.FolderMetadata(name="Costa", id="id:costa", path_display="/Costa")
+            return SimpleNamespace(entries=[folder], has_more=False)
+
+    monkeypatch.setattr(dropbox, "_authenticated_client", lambda credentials: ListingDropbox())
+    assert dropbox.list_folders(tmp_path / "credentials.json", "/", recursive=True) == ["/Costa", "/GOES"]
+
+
+def test_inventory_authorization_requests_only_metadata(tmp_path, monkeypatch):
+    class Flow:
+        def __init__(self, key, **kwargs):
+            assert key == "test-app"
+            assert kwargs["scope"] == ["files.metadata.read"]
+
+        def start(self):
+            return "https://www.dropbox.com/"
+
+        def finish(self, code):
+            assert code == "test-code"
+            return SimpleNamespace(refresh_token="test-token")
+
+    monkeypatch.setattr(dropbox, "DropboxOAuth2FlowNoRedirect", Flow)
+    monkeypatch.setattr(dropbox, "getpass", lambda prompt: "test-code")
+    credentials = tmp_path / "inventory.credentials.json"
+    dropbox.authorize("test-app", credentials, inventory=True)
+    assert credentials.is_file()
