@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
-cp -n config/settings.example.yaml config/settings.yaml || true
-mkdir -p data/{input,output,cache,temp,published} runtime/state/{READY,PROCESSING,DONE,ERROR} logs assets/legacy
-printf 'Bootstrap completado. Ejecute: . .venv/bin/activate && goes-service doctor\n'
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+"${GOES_PYTHON:-python3}" -m venv .venv
+.venv/bin/python -m pip install -e '.[all]'
+.venv/bin/goes-service --config config/settings.example.yaml config-check
+printf 'Ejecute: .venv/bin/goes-service --config config/settings.example.yaml doctor\n'

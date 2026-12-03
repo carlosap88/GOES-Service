@@ -1,15 +1,15 @@
-.PHONY: install test lint doctor run package
+.PHONY: install test lint config doctor run package
 install:
-	python -m pip install -e '.[dev]'
+	python -m pip install -e '.[all]'
 test:
 	pytest -q
 lint:
 	ruff check src tests
 config:
-	cp -n config/settings.example.yaml config/settings.yaml || true
+	goes-service --config config/settings.example.yaml config-check
 doctor:
-	goes-service doctor --config config/settings.yaml
+	goes-service --config config/settings.example.yaml doctor
 run:
-	goes-service run --config config/settings.yaml
+	goes-service --config config/settings.example.yaml run
 package:
-	./scripts/package.sh
+	bash scripts/package.sh

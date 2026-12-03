@@ -1,18 +1,24 @@
 from __future__ import annotations
+
 from pathlib import Path
-import os
+
+from filelock import FileLock, Timeout
+
 from .errors import LockError
 
+
 class ProcessLock:
-    def __init__(self, path: Path): self.path = path; self.fd: int | None = None
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = FileLock(path, timeout=0)
+
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(self.fd, str(os.getpid()).encode())
-        except FileExistsError as exc:
+            self._lock.acquire()
+        except Timeout as exc:
             raise LockError(f"Servicio ya está ejecutándose: {self.path}") from exc
         return self
+
     def __exit__(self, *_):
-        if self.fd is not None: os.close(self.fd)
-        self.path.unlink(missing_ok=True)
+        self._lock.release()

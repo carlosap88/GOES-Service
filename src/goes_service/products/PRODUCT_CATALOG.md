@@ -9,6 +9,9 @@ Esta estructura sigue la agrupación científica de la lista de referencia del p
 - `multispectral_imagery / truecolor`: `GOES_TRUECOLOR`.
 - `multispectral_rgb_composites / simple_water_vapor`: `GOES_SIMPLE_WATER_VAPOR`.
 
+- `bands`: vistas rápidas por canal en escala de grises.
+- `manifest`: manifiesto técnico del escaneo.
+
 ## Productos planificados
 
 Las demás carpetas contienen únicamente `.gitkeep`; reservan el lugar del producto sin implementar lógica, registro ni configuración operacional.

@@ -68,7 +68,7 @@ def _resolve_runtime_context(
     if isinstance(settings, Settings):
         provider = _mapping(settings.section("provider"), "provider")
         paths = _mapping(settings.section("paths"), "paths")
-        project_root = settings.source.parent.parent
+        project_root = settings.project_root
 
         return (
             provider,

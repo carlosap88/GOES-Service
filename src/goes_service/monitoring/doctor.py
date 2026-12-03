@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib import import_module
 import sqlite3
 import sys
 
@@ -113,6 +114,35 @@ def _check_provider(settings: Settings) -> list[Check]:
     return checks
 
 
+def _check_processing(settings: Settings) -> list[Check]:
+    sheets = settings.section("google_sheets")
+    if not sheets.get("enabled"):
+        return [Check("google_sheets", True, "desactivado; solicitudes locales de manifiesto")]
+
+    checks = [
+        Check("google_sheets:spreadsheet_id", bool(str(sheets.get("spreadsheet_id") or "").strip()), "ID de hoja"),
+    ]
+    value = sheets.get("credentials_file")
+    credentials = settings.resolve_path(value) if value else None
+    checks.append(Check(
+        "google_sheets:credentials",
+        bool(credentials and credentials.is_file()),
+        str(credentials) if credentials else "ruta de credenciales pendiente",
+    ))
+
+    products = settings.section("products")
+    science = {"truecolor", "single_channel", "bands", "band09_alt", "simple_water_vapor"}
+    if any(products.get(name, {}).get("enabled") for name in science):
+        for module in ("numpy", "scipy", "matplotlib", "PIL", "netCDF4", "cartopy", "pyorbital", "pyspectral"):
+            try:
+                import_module(module)
+            except (ImportError, OSError) as exc:
+                checks.append(Check(f"dependency:{module}", False, str(exc)))
+            else:
+                checks.append(Check(f"dependency:{module}", True, "disponible"))
+    return checks
+
+
 def run_doctor(settings: Settings) -> list[Check]:
     checks = _check_paths(settings)
 
@@ -126,5 +156,6 @@ def run_doctor(settings: Settings) -> list[Check]:
 
     checks.append(_check_database(settings))
     checks.extend(_check_provider(settings))
+    checks.extend(_check_processing(settings))
 
     return checks

@@ -7,4 +7,5 @@ def test_lock_exclusive(tmp_path):
     with ProcessLock(p):
         with pytest.raises(LockError):
             with ProcessLock(p): pass
-    assert not p.exists()
+    with ProcessLock(p):
+        pass

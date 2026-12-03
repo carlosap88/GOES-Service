@@ -42,3 +42,9 @@ Thumbs.db
 secrets/
 *.credentials.json
 *service-account*.json
+
+# Archivos generados y configuración por equipo
+*.egg-info/
+build/
+dist/
+/config/settings.site.yaml

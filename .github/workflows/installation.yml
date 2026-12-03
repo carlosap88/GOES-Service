@@ -1,0 +1,42 @@
+name: Installation
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  installation:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: GOES_PYTHON=python bash scripts/bootstrap.sh
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1 -Python python
+      - name: Check CLI and run tests
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python=.venv/Scripts/python.exe
+          else
+            python=.venv/bin/python
+          fi
+          "$python" -m pip check
+          "$python" -m goes_service --config config/settings.example.yaml doctor
+          "$python" -m goes_service --config config/settings.example.yaml run --dry-run --skip-download
+          "$python" -m pytest -q

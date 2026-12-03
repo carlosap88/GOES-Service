@@ -1,103 +1,47 @@
 # GOES Service v2.1.0
 
-Plataforma modular para descargar, validar, procesar, publicar y supervisar productos satelitales GOES de la DIRMA.
+Servicio de la DIRMA para descargar datos NOAA GOES-19, detectar escaneos ABI completos y procesar productos satelitales. Consulte [el catálogo de productos](src/goes_service/products/PRODUCT_CATALOG.md) y [el plan de desarrollo](ROADMAP.md).
 
-## Qué es esta entrega
+## Instalación local
 
-Esta es la arquitectura **v2 real**: núcleo desacoplado, workflow persistente, catálogo de escaneos, plugins de productos, adaptadores de descarga/publicación, CLI, health checks, systemd, pruebas y fuentes científicas originales conservadas para migración verificable.
+Use Python de 64 bits y Git. La matriz de instalación cubre Python 3.11 y 3.12. Ejecute los comandos desde la raíz del repositorio. Los instaladores crean `.venv` y preparan las dependencias NOAA, científicas y de pruebas.
 
-> La plataforma y el pipeline operativo están implementados. Los algoritmos científicos TrueColor y Bands se incluyen mediante adaptadores `legacy_subprocess` para conservar resultados. Antes de sustituir producción, debe ejecutarse en paralelo y validarse con datos reales, recursos Cartopy/GDAL, shapefiles, logos y credenciales del servidor DIRMA.
+### Linux
 
-## Ruta de desarrollo recomendada
-
-```text
-/home/ws-modelamiento/DIRMA_Workspace/Projects/GOES_Service/dev
-```
-
-## Inicio rápido
+En Debian o Ubuntu, instale previamente el paquete `python3-venv` que corresponda a su Python.
 
 ```bash
-unzip GOES_Service_v2.1.0.zip
-cd GOES_Service_v2.1.0
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e '.[dev]'
-cp config/settings.example.yaml config/settings.yaml
-goes-service doctor --config config/settings.yaml
-goes-service status --config config/settings.yaml
-goes-service run --config config/settings.yaml --dry-run
-pytest -q
+bash scripts/bootstrap.sh
+.venv/bin/goes-service --config config/settings.example.yaml doctor
+.venv/bin/goes-service --config config/settings.example.yaml run --dry-run --skip-download
+.venv/bin/python -m pytest -q
 ```
 
-## Ejecución real
+### Windows
 
-1. Ajuste rutas en `config/settings.yaml`.
-2. Copie assets científicos con `scripts/import_legacy_assets.sh`.
-3. Verifique `goes-service doctor`.
-4. Ejecute primero en modo sombra: `goes-service run --dry-run`.
-5. Compare salidas con producción.
-6. Active timers únicamente después de validación.
+Instale Python con el lanzador `py`. Si su instalación expone `python.exe` directamente, ejecute el script con `-Python python`.
 
-## Arquitectura
-
-```text
-CLI / systemd
-      │
-      ▼
-Application Service
-      │
-      ├── Discovery + Scan Catalog
-      ├── Downloader Provider
-      ├── Workflow Engine
-      ├── Product Registry
-      ├── Processing Plugins
-      ├── Publisher Adapters
-      ├── Retention / Recovery
-      └── Health / Metrics
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
+.\.venv\Scripts\goes-service.exe --config config/settings.example.yaml doctor
+.\.venv\Scripts\goes-service.exe --config config/settings.example.yaml run --dry-run --skip-download
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-## Productos incluidos
+La configuración de ejemplo usa rutas locales, NOAA como proveedor y el manifiesto como solicitud local. El comando de simulación omite la descarga. Al ejecutar `run` se consultará NOAA y podrán descargarse escaneos completos.
 
-- `truecolor_legacy`: adaptador seguro al procesador TrueColor validado.
-- `bands_legacy`: adaptador seguro al procesador Bands existente, desactivado inicialmente.
-- `manifest`: producto nativo v2 para verificar el pipeline sin dependencias científicas.
+## Procesamiento científico
+
+El flujo operativo genera productos para las solicitudes activas de Google Sheets. Configure una copia de `config/settings.example.yaml` dentro de `config/`, active `google_sheets` e indique el ID de su hoja y la ruta del JSON de la cuenta de servicio. Comparta la hoja con dicha cuenta. Mantenga el JSON fuera del control de versiones. El servicio utiliza las pestañas `SOLICITUDES`, `DOMINIOS` y `CATALOGO_PRODUCTOS` por defecto.
+
+Ejecute `goes-service --config config/settings.site.yaml doctor` y luego `run --dry-run --skip-download` con la misma opción global. Para el procesamiento cartográfico, verifique las paletas CPT, la leyenda y los límites requeridos por cada producto. Cartopy y PySpectral pueden necesitar acceso a sus recursos en la primera ejecución.
+
+## Servicio programado
+
+En Linux con systemd, `GOES_USER=usuario bash scripts/install.sh` instala el commit actual bajo `/opt/goes-service` y crea una configuración inicial en `/etc/goes-service/settings.yaml`. La instalación requiere sudo. Los datos de una instalación nueva quedan en `/var/lib/goes-service`. La cuenta Linux debe existir. Revise la configuración y complete [la aceptación operativa](docs/PRODUCTION_ACCEPTANCE.md) antes de ejecutar `bash scripts/enable.sh`.
+
+En Windows, el Programador de tareas puede ejecutar el `goes-service.exe` del entorno virtual. Indique como argumentos `--config config/settings.site.yaml run` y como directorio de inicio la raíz del proyecto. Use una cuenta con acceso a la configuración, a los datos y a las credenciales correspondientes.
 
 ## Comandos
 
-```bash
-goes-service run
-goes-service discover
-goes-service process
-goes-service status
-goes-service products
-goes-service doctor
-goes-service recover
-goes-service clean
-goes-service config-check
-goes-service version
-```
-
-## Seguridad operacional
-
-- Lock de proceso.
-- Escrituras atómicas.
-- Estados idempotentes.
-- Reintentos controlados.
-- Timeout por producto.
-- Marcadores READY/PROCESSING/DONE/ERROR.
-- No borra producción ni cron antiguos.
-- Rollback por release versionada.
-
-Consulte `docs/PRODUCTION_ACCEPTANCE.md` antes del cambio definitivo.
-
-
-## Prueba segura v2.1
-
-```bash
-cp config/settings.production-example.yaml config/settings.local.yaml
-goes-service --config config/settings.local.yaml doctor
-goes-service --config config/settings.local.yaml discover
-goes-service --config config/settings.local.yaml run --dry-run --skip-download
-```
-
-La salida debe contar marcadores `.ready` completos, no archivos NetCDF individuales.
+`goes-service` ofrece `version`, `config-check`, `doctor`, `products`, `status`, `discover`, `process`, `run`, `clean` y `recover`. Coloque `--config RUTA` antes del subcomando. `recover` muestra orientación y no ejecuta una recuperación.
