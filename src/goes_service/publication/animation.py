@@ -25,7 +25,7 @@ class Animator:
         self.fps = fps
         self.max_dimension = max_dimension
 
-    def _frames(self, source: Path | tuple[Path, ...]) -> list[Path]:
+    def _frames(self, source: Path | tuple[Path, ...], series: str | None = None) -> list[Path]:
         observed = {}
         directories = (source,) if isinstance(source, Path) else source
         paths = (path for folder in directories for path in folder.glob("*.png"))
@@ -33,7 +33,9 @@ class Animator:
             archive = archive_observation(path)
             if archive is None or not path.is_file():
                 continue
-            _, minute, modern = archive
+            prefix, minute, modern = archive
+            if series is not None and prefix != series:
+                continue
             rank = (modern, path.name)
             if minute not in observed or rank > observed[minute][0]:
                 observed[minute] = (rank, path)
@@ -46,9 +48,11 @@ class Animator:
             ordered = [timestamp for timestamp in ordered if timestamp >= cutoff]
         return [observed[timestamp][1] for timestamp in ordered[-self.max_frames:]]
 
-    def render(self, source: Path | tuple[Path, ...], destination: Path) -> Path | None:
-        frames = self._frames(source)
-        if len(frames) < 2:
+    def render(
+        self, source: Path | tuple[Path, ...], destination: Path, *, series: str | None = None,
+    ) -> Path | None:
+        frames = self._frames(source, series)
+        if not frames:
             return None
 
         output = destination / "animation.mp4"
@@ -69,7 +73,8 @@ class Animator:
         destination.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix="frames-", dir=destination) as temporary:
             folder = Path(temporary)
-            for index, path in enumerate(frames):
+            playback = frames if len(frames) > 1 else frames * self.fps
+            for index, path in enumerate(playback):
                 with Image.open(path) as image:
                     frame = ImageOps.pad(image.convert("RGB"), size, Image.Resampling.LANCZOS)
                     frame.save(folder / f"frame-{index:04}.png")
