@@ -319,3 +319,57 @@ def test_animation_starts_with_one_frame_and_excludes_other_requests(tmp_path):
     assert animator._frames(source, "G19_CH13__SOL-1") == [frame]
     video = animator.render(source, tmp_path / "cache", series="G19_CH13__SOL-1")
     assert video is not None and video.stat().st_size > 0
+
+
+def test_dirma_flat_publication_renders_and_uploads_the_requested_animation(tmp_path):
+    from goes_service.adapters.publishers.filesystem import FilesystemPublisher
+    from goes_service.publication.media import MediaPublication
+
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not (ffmpeg and ffprobe):
+        pytest.skip("FFmpeg and ffprobe required")
+
+    root = tmp_path / "output"
+    archive_dir = root / "G19" / "ANTARTIDA" / "B13"
+    archive_dir.mkdir(parents=True)
+    first = archive_dir / "G19_CH13__71D35FF1_20261204T0430Z.png"
+    other = archive_dir / "G19_CH13__OTRA_20261204T0440Z.png"
+    Image.new("RGB", (32, 32), "blue").save(first)
+    Image.new("RGB", (32, 32), "red").save(other)
+    local = FilesystemPublisher(
+        tmp_path / "published", root, source_layout="dirma", flat_latest=True,
+    )
+    api = FakeDropbox()
+    media = MediaPublication(
+        local.destination, tmp_path / "cache", dropbox.DropboxPublisher(api),
+        Animator(ffmpeg, None, 10, 4, 1280),
+    )
+    paths = [first]
+    local.publish(paths)
+    report = media.publish_flat(local.latest_publications(paths))
+    base = "/Dirma_Products/GOES Service"
+    series = "ANTARTIDA/GOES19/GOES_CH13__71D35FF1"
+    video_key = f"{base}/animacion/{series}/animation.mp4"
+    assert report["images"] == report["animations"] == 1
+    assert report["errors"] == 0
+    assert set(api.data) == {f"{base}/{series}/G19_CH13__71D35FF1_latest.png", video_key}
+    initial_video = api.data[video_key]
+
+    second = archive_dir / "G19_CH13__71D35FF1_20261204T0450Z.png"
+    Image.new("RGB", (32, 32), "green").save(second)
+    local.publish([second])
+    publications = local.latest_publications([second])
+    assert media.publish_flat(publications)["animations"] == 1
+    assert api.data[video_key] != initial_video
+    assert api.writes.count(video_key) == 2
+    assert media.publish_flat(publications)["unchanged"] == 2
+
+    downloaded = tmp_path / "downloaded.mp4"
+    downloaded.write_bytes(api.data[video_key])
+    probe = subprocess.check_output([
+        ffprobe, "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name,nb_frames", "-of", "default=nw=1",
+        str(downloaded),
+    ], text=True)
+    assert "codec_name=h264" in probe and "nb_frames=2" in probe
