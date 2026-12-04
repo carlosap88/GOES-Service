@@ -229,7 +229,14 @@ class GoogleSheetsRepository:
     ) -> dict[str, Any]:
         """Construye una configuración normalizada para el pipeline."""
 
+        animation = cls._text(request.get("GENERAR_ANIMACION"))
+        raw_count = cls._text(request.get("CANTIDAD_IMAGENES"))
+        frame_count = int(raw_count) if raw_count.isascii() and raw_count.isdecimal() and len(raw_count) <= 2 else 10
+        if not 1 <= frame_count <= 60:
+            frame_count = 10
+
         return {
+            "animation_frames": frame_count if not animation or cls._as_bool(animation) else 0,
             "request_id": cls._text(request.get("SOLICITUD_ID")),
             "status": cls._text(request.get("ESTADO")).upper(),
             "priority": cls._text(request.get("PRIORIDAD")).upper(),
