@@ -23,6 +23,9 @@ goes-service = "goes_service.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"goes_service.products.common" = ["logo_DIRMA.webp"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

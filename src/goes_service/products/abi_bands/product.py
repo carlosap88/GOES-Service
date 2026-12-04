@@ -13,7 +13,7 @@ from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.output_paths import product_directory
-from goes_service.products.common.boundaries import apply_boundaries
+from goes_service.products.common.boundaries import apply_boundaries, apply_raster_colorbar
 from goes_service.products.common.header import add_product_header
 from goes_service.products.common.remap import (
     read_projection,
@@ -248,11 +248,16 @@ class SingleChannelProduct(BaseProduct):
             physical_quantity = "temperatura de brillo"
 
         if domain is not None:
-            image = apply_boundaries(image, domain, self.project_root, config)
+            image = apply_boundaries(image, domain, self.project_root, config, include_colorbar=False)
         title = f"BANDA C{channel:02d}"
         if str(config.get("variant", "")).strip().lower() == "alternative":
             title += " ALT"
-        image = add_product_header(image, scan, title, source_id)
+        image = add_product_header(
+            image, scan, title, source_id,
+            footer=(
+                lambda frame, box: apply_raster_colorbar(frame, self.project_root, config, logo_box=box)
+            ) if domain is not None else None,
+        )
         _atomic_save(output, image)
         update_latest_image(output, latest)
 

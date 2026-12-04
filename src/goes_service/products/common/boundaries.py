@@ -18,6 +18,8 @@ from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from PIL import Image
 
+from .branding import LogoBox
+
 LOGGER = logging.getLogger(__name__)
 
 _LEVELS = ("coastline", "country", "state", "province", "district")
@@ -312,10 +314,12 @@ def _colorbar_spec(
     return value_min, value_max, ticks, unit, False
 
 
-def _apply_raster_colorbar(
+def apply_raster_colorbar(
     image: Image.Image,
     project_root: Path,
     config: Mapping[str, Any],
+    *,
+    logo_box: LogoBox | None = None,
 ) -> Image.Image:
     enabled = config.get("show_colorbar", config.get("colorbar", True))
     colorbar_config: Mapping[str, Any] = enabled if isinstance(enabled, Mapping) else {}
@@ -351,6 +355,16 @@ def _apply_raster_colorbar(
     width, height = image.size
     label_size = float(np.clip(min(width, height) / 75.0, 9.0, 16.0))
     bar_height = max(52, round(label_size * 4.5))
+    left = 0.015
+    vertical_offset = 0
+    if logo_box is not None:
+        clearance = round(label_size * 2)
+        reserved = (logo_box[2] + clearance) / width
+        if reserved < 0.55:
+            left = max(left, reserved)
+        else:
+            vertical_offset = height - logo_box[1] + clearance
+    right = 0.95 if logo_box is not None else 0.965
 
     figure = plt.figure(
         figsize=(width / 100.0, bar_height / 100.0),
@@ -359,7 +373,7 @@ def _apply_raster_colorbar(
         facecolor="black",
     )
     try:
-        cax = figure.add_axes((0.015, 0.05, 0.95, 0.44))
+        cax = figure.add_axes((left, 0.05, right - left, 0.44))
         mappable = ScalarMappable(
             norm=Normalize(vmin=value_min, vmax=value_max, clip=True),
             cmap=_cpt_colormap(cpt_path),
@@ -398,7 +412,7 @@ def _apply_raster_colorbar(
         plt.close(figure)
 
     result = image.convert("RGBA")
-    result.alpha_composite(bar, dest=(0, height - bar_height))
+    result.alpha_composite(bar, dest=(0, height - bar_height - vertical_offset))
     return result.convert("RGB")
 
 
@@ -407,6 +421,8 @@ def apply_boundaries(
     domain: Sequence[float],
     project_root: Path,
     config: Mapping[str, Any],
+    *,
+    include_colorbar: bool = True,
 ) -> Image.Image:
     """Superpone límites Cartopy y la escala física propia de cada producto."""
     project_root = Path(project_root)
@@ -459,4 +475,6 @@ def apply_boundaries(
             finally:
                 plt.close(figure)
 
-    return _apply_raster_colorbar(rendered_image, project_root, config)
+    if include_colorbar:
+        return apply_raster_colorbar(rendered_image, project_root, config)
+    return rendered_image

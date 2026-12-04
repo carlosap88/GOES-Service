@@ -60,10 +60,10 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
 def test_channel_10_processes_native_grid_without_reprojection(tmp_path):
     source = tmp_path / "OR_ABI-L1b-RadF-M6C10_G19_s20263372245000.nc"
     with Dataset(source, "w") as dataset:
-        dataset.createDimension("y", 3)
-        dataset.createDimension("x", 4)
+        dataset.createDimension("y", 40)
+        dataset.createDimension("x", 64)
         radiance = dataset.createVariable("Rad", "i2", ("y", "x"), fill_value=-999)
-        data = np.full((3, 4), 50, dtype=np.int16)
+        data = np.full((40, 64), 50, dtype=np.int16)
         data[0, 0] = -999
         radiance[:] = data
         for name, value in {
@@ -83,6 +83,6 @@ def test_channel_10_processes_native_grid_without_reprojection(tmp_path):
     assert result.status == RunStatus.SUCCEEDED
     assert result.outputs[0].read_bytes() == result.outputs[1].read_bytes()
     with Image.open(result.outputs[0]) as image:
-        assert image.width == 4 and image.height > 3
-        assert image.getpixel((0, image.height - 3)) == (0, 0, 0)
-        assert image.getpixel((1, image.height - 3)) != (0, 0, 0)
+        assert image.width == 64 and image.height > 40
+        assert image.getpixel((0, image.height - 40)) == (0, 0, 0)
+        assert image.getpixel((1, image.height - 40)) != (0, 0, 0)

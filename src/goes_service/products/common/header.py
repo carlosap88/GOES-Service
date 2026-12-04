@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import textwrap
+from collections.abc import Callable
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -10,9 +11,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 from goes_service.domain.models import Scan
 
+from .branding import LogoBox, logo_box, paste_logo
+
 
 def add_product_header(
-    image: Image.Image, scan: Scan, product: str, source_id: str = "GOES"
+    image: Image.Image, scan: Scan, product: str, source_id: str = "GOES",
+    *, footer: Callable[[Image.Image, LogoBox], Image.Image] | None = None,
 ) -> Image.Image:
     platform = re.fullmatch(r"(?:GOES[-_ ]?|G)(\d{2})", scan.satellite.strip(), re.I)
     if platform is None:
@@ -43,4 +47,8 @@ def add_product_header(
     result = Image.new("RGB", (image.width, image.height + header_height), "black")
     result.paste(image, (0, header_height))
     ImageDraw.Draw(result).multiline_text((padding, padding - top), lines, font=font, fill="white")
+    box = logo_box(result, image.height)
+    if footer is not None:
+        result = footer(result, box)
+    paste_logo(result, box)
     return result

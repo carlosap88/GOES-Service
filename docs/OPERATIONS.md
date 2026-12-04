@@ -171,3 +171,10 @@ La publicación traduce la ruta local a la estructura habitual
 `<dominio>/<GOESnn>/<identificador de producto>` para no cambiar las rutas de
 Dropbox. Los PNG ya generados en `data/output` permanecen allí. El publicador
 puede seguir recuperando salidas previas registradas bajo ese directorio.
+
+Los PNG meteorológicos incorporan el logo oficial de DIRMA en la esquina
+inferior izquierda. El rectángulo que encierra el logo, tras recortar los
+márgenes transparentes del archivo original, ocupa aproximadamente el 2 %
+del área del PNG final. El logo mantiene su proporción y la barra de colores
+deja libre esa esquina. Las animaciones lo incorporan conforme entran nuevos
+PNG en sus secuencias.
