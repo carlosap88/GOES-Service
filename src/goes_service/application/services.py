@@ -296,6 +296,7 @@ class ProcessingService:
         media = self.media_factory()
         executions = self._executions()
         media.animation_frames = self._animation_frames(executions)
+        media.ensure_structure()
         if not self.publisher.flat_latest:
             return media.publish()
         self.restore_publication(executions)
@@ -349,6 +350,7 @@ class ProcessingService:
             try:
                 media = self.media_factory()
                 media.animation_frames = self._animation_frames(executions)
+                media.ensure_structure()
             except Exception:
                 log.exception("Dropbox no pudo iniciarse. El procesamiento local continúa.")
         else:
