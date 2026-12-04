@@ -48,4 +48,39 @@ def test_channel_1_targets_peru_band_directory(tmp_path):
             "channel": 1,
         }, dry_run=True,
     )
-    assert result.outputs[1] == tmp_path / "GOES" / "G19" / "Peru" / "B01" / "GOES19_CH01_latest.png"
+    assert result.outputs[1] == tmp_path / "GOES" / "G19" / "Peru" / "B01" / "G19_CH01_latest.png"
+
+
+def test_utc_png_names_use_satellite_product_and_minutes(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    source = Path("OR_ABI-L1b-RadF-M6C01_G19_s20263382245000.nc")
+    lima = timezone(timedelta(hours=-5))
+    scan = Scan(
+        "example", source, satellite="G19",
+        observed_at=datetime(2026, 12, 3, 19, 10, 21, tzinfo=lima),
+        metadata={"files": [str(source)]},
+    )
+    result = SingleChannelProduct(tmp_path, tmp_path / "GOES").process(
+        scan, {"_output_layout": "dirma", "domain": {"id": "PERU"}, "channel": 1},
+        dry_run=True,
+    )
+    assert [path.name for path in result.outputs] == ["G19_CH01_20261204T0010Z.png", "G19_CH01_latest.png"]
+
+
+def test_quicklook_output_uses_the_same_naming_convention(tmp_path):
+    from datetime import datetime, timezone
+    from goes_service.products.bands.product import BandsProduct
+
+    source = Path("OR_ABI-L1b-RadF-M6C01_G19_s20263380010000.nc")
+    scan = Scan("example", source, satellite="G19",
+                observed_at=datetime(2026, 12, 4, 0, 10, tzinfo=timezone.utc),
+                metadata={"files": [str(source)]})
+    root = tmp_path / "GOES"
+    result = BandsProduct(tmp_path, root).process(
+        scan, {"_product_name": "goes_bands@peru", "_output_layout": "dirma",
+               "domain": {"id": "PERU"}}, dry_run=True,
+    )
+    base = root / "G19" / "Peru" / "Bands_C01"
+    assert result.product == "goes_bands@peru"
+    assert result.outputs == (base / "G19_BANDS_C01_20261204T0010Z.png", base / "G19_BANDS_C01_latest.png")

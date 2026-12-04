@@ -8,10 +8,12 @@ import numpy as np
 from netCDF4 import Dataset
 from PIL import Image
 
+from goes_service.core.atomic import update_latest_image
+from goes_service.core.image_names import archived_filename
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.header import add_product_header
-from goes_service.products.common.output_paths import product_directory
+from goes_service.products.common.output_paths import latest_filename, product_directory
 
 
 def _channel_from_name(path: Path) -> int | None:
@@ -120,6 +122,7 @@ class BandsProduct(BaseProduct):
         dry_run: bool = False,
     ) -> ProductResult:
         started = time.monotonic()
+        result_name = str(config.get("_product_name", self.name))
         files = _files_by_channel(scan)
 
         configured = config.get("channels")
@@ -137,25 +140,22 @@ class BandsProduct(BaseProduct):
         if missing:
             raise ValueError(f"Faltan canales para Bands: {missing}")
 
-        base = (
-            self.output_root
-            / str(config.get("output_subdir", "bands"))
-            / scan.scan_id
-        )
-        if config.get("_output_layout") == "dirma":
-            domain = config.get("_domain", config.get("domain", {}))
-            domain_id = str(domain.get("id", "DOMAIN")).upper() if isinstance(domain, Mapping) else "DOMAIN"
-            base = product_directory(
-                self.output_root, domain_id, scan.satellite.upper(), "GOES_BANDS", "dirma"
-            ) / scan.scan_id
-        outputs = tuple(
-            base / f"{scan.scan_id}_C{channel:02d}.png"
-            for channel in channels
-        )
+        domain = config.get("_domain", config.get("domain", {}))
+        domain_id = str(domain.get("id", "DOMAIN")).upper() if isinstance(domain, Mapping) else "DOMAIN"
+        satellite = scan.satellite.upper()
+        layout = str(config.get("_output_layout", "standard"))
+        jobs = []
+        for channel in channels:
+            product = f"GOES_BANDS_C{channel:02d}"
+            directory = product_directory(self.output_root, domain_id, satellite, product, layout)
+            archive = directory / archived_filename(satellite, product, scan.observed_at, scan.scan_id)
+            latest = directory / latest_filename(satellite, product)
+            jobs.append((channel, archive, latest))
+        outputs = tuple(path for _, archive, latest in jobs for path in (archive, latest))
 
         if dry_run:
             return ProductResult(
-                self.name,
+                result_name,
                 scan.scan_id,
                 RunStatus.SKIPPED,
                 outputs,
@@ -163,15 +163,16 @@ class BandsProduct(BaseProduct):
                 time.monotonic() - started,
             )
 
-        for channel, output in zip(channels, outputs):
+        for channel, archive, latest in jobs:
             array = _read_array(files[channel])
-            _save_gray(output, array, config, scan, channel)
+            _save_gray(archive, array, config, scan, channel)
+            update_latest_image(archive, latest)
 
         return ProductResult(
-            self.name,
+            result_name,
             scan.scan_id,
             RunStatus.SUCCEEDED,
             outputs,
-            f"{len(outputs)} bandas generadas",
+            f"{len(jobs)} bandas generadas",
             time.monotonic() - started,
         )

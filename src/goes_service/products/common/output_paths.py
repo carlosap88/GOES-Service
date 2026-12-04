@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from goes_service.core.image_names import image_prefix
+
 _DOMAINS = {
     "PERU": "Peru",
     "SUDAMERICA": "Sudamerica",
@@ -27,6 +29,8 @@ def product_directory(
     satellite = re.sub(r"^GOES[-_]?(\d{2})$", r"G\1", satellite)
     channel = re.fullmatch(r"GOES_CH(\d{2}(_ALT)?)", product)
     folder = f"B{channel[1]}" if channel else _PRODUCTS.get(product, product)
+    if product.startswith("GOES_BANDS_C"):
+        folder = "Bands_" + product.rsplit("_", 1)[1]
     return root / satellite / _DOMAINS.get(domain, domain) / folder
 
 
@@ -38,12 +42,20 @@ def publication_relative_path(relative: Path) -> Path:
     product_id = f"GOES_CH{channel[1]}" if channel else next(
         (key for key, folder in _PRODUCTS.items() if folder == product), product
     )
+    if re.fullmatch(r"Bands_C\d{2}", product):
+        product_id = f"GOES_{product.upper()}"
     return Path(domain.upper(), satellite, product_id, *rest)
 
 
 def latest_filename(satellite: str, product: str) -> str:
-    satellite = re.sub(r"^(?:G|GOES[-_]?)(\d{2})$", r"GOES\1", satellite.upper())
-    return f"{satellite}_{product.upper().removeprefix('GOES_')}_latest.png"
+    return f"{image_prefix(satellite, product)}_latest.png"
+
+
+def legacy_latest_filenames(satellite: str, product: str) -> tuple[str, ...]:
+    descriptive = re.sub(
+        r"^G(\d{2})_", r"GOES\1_", latest_filename(satellite, product)
+    )
+    return ("latest.png", descriptive)
 
 
 def is_latest_image(path: Path) -> bool:
@@ -53,11 +65,12 @@ def is_latest_image(path: Path) -> bool:
 def latest_images_by_series(root: Path) -> list[Path]:
     aliases = {}
     for path in sorted(root.glob("*/*/*/*latest.png")):
-        if not is_latest_image(path) or not path.is_file():
+        if not path.is_file():
             continue
-        canonical = latest_filename(path.parent.parent.name, path.parent.name)
-        if path.name == canonical:
-            aliases[path.parent] = path
-        elif path.name == "latest.png":
-            aliases.setdefault(path.parent, path)
-    return sorted(aliases.values())
+        satellite, product = path.parent.parent.name, path.parent.name
+        names = (*legacy_latest_filenames(satellite, product), latest_filename(satellite, product))
+        if path.name in names:
+            priority = names.index(path.name)
+            if path.parent not in aliases or aliases[path.parent][0] < priority:
+                aliases[path.parent] = (priority, path)
+    return sorted(path for _, path in aliases.values())

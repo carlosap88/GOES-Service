@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from goes_service.core.atomic import update_latest_image
+from goes_service.core.image_names import archived_filename
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
@@ -84,12 +85,6 @@ def _source_id(
     if match:
         return f"GOES{match.group(1)}"
     return "GOES"
-
-
-def _timestamp(scan: Scan) -> str:
-    if scan.observed_at is not None:
-        return scan.observed_at.strftime("%Y%m%dT%H%M%SZ")
-    return _safe_component(scan.scan_id, "SCAN")
 
 
 def _domain(config: Mapping[str, Any]) -> list[float]:
@@ -210,12 +205,11 @@ class SingleChannelProduct(BaseProduct):
         source = files[channel]
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, source)
-        timestamp = _timestamp(scan)
         output_dir = product_directory(
             self.output_root, domain_id, source_id, product_id,
             str(config.get("_output_layout", "standard")),
         )
-        output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
+        output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
         latest = output_dir / latest_filename(source_id, product_id)
         outputs = (output, latest)
 

@@ -9,7 +9,7 @@ from typing import BinaryIO
 
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
-from goes_service.products.common.output_paths import latest_filename
+from goes_service.products.common.output_paths import latest_filename, legacy_latest_filenames
 
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
@@ -130,21 +130,22 @@ class DropboxPublisher:
                 raise
             return None
 
-    def _retire_legacy_image(self, named: PurePosixPath) -> None:
-        legacy = named.with_name("latest.png").as_posix()
-        if legacy in self._migrated:
-            return
-        existing = self._metadata(legacy)
-        if isinstance(existing, files.FileMetadata):
-            self.client.files_delete_v2(legacy, parent_rev=existing.rev)
-        self._migrated.add(legacy)
+    def _retire_legacy_images(self, named: PurePosixPath, satellite: str, product: str) -> None:
+        for old_name in legacy_latest_filenames(satellite, product):
+            legacy = named.with_name(old_name).as_posix()
+            if legacy == named.as_posix() or legacy in self._migrated:
+                continue
+            existing = self._metadata(legacy)
+            if isinstance(existing, files.FileMetadata):
+                self.client.files_delete_v2(legacy, parent_rev=existing.rev)
+            self._migrated.add(legacy)
 
     def publish(self, source: Path, series: PurePosixPath) -> bool:
         if series.is_absolute() or len(series.parts) != 3 or ".." in series.parts:
             raise ValueError("La serie debe identificar dominio, satélite y producto.")
         _, satellite, product = series.parts
         named_image = latest_filename(satellite, product)
-        if source.name not in {"latest.png", named_image, "animation.mp4"}:
+        if source.name not in {*legacy_latest_filenames(satellite, product), named_image, "animation.mp4"}:
             raise ValueError("Dropbox solo admite la imagen vigente de la serie y animation.mp4.")
         is_image = source.name != "animation.mp4"
         remote = self.root / series / (named_image if is_image else source.name)
@@ -162,5 +163,5 @@ class DropboxPublisher:
                 if uploaded.content_hash != checksum:
                     raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
         if is_image:
-            self._retire_legacy_image(remote)
+            self._retire_legacy_images(remote, satellite, product)
         return changed

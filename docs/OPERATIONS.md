@@ -165,7 +165,7 @@ La configuración operativa organiza la salida con
 de banda 1 para Perú queda en `/data/Output/GOES/G19/Peru/B01/`. Las bandas
 individuales usan `B01` a `B16`, la variante alternativa usa `B09_ALT` y los
 RGB usan `TrueColor` o `Simple_Water_Vapor`. Las vistas rápidas en gris
-se archivan bajo `Bands/<escaneo>`.
+se archivan como series independientes bajo `Bands_C01`, `Bands_C02` y las demás bandas.
 
 La publicación traduce la ruta local a la estructura habitual
 `<dominio>/<GOESnn>/<identificador de producto>` para no cambiar las rutas de
@@ -187,9 +187,11 @@ archivos que ya estaban sincronizados y errores. Cada ciclo recupera también
 las series activas presentes en el espejo aunque no haya escaneos nuevos.
 
 
-La imagen vigente se guarda con un nombre descriptivo. Por ejemplo, True
-Color usa `GOES19_TRUECOLOR_latest.png` y la banda 1 usa
-`GOES19_CH01_latest.png`. Por compatibilidad se puede recuperar una salida
-local que aún se llame `latest.png`. En Dropbox se retira el antiguo archivo
-`latest.png` de la serie únicamente después de verificar su reemplazo con
-nombre descriptivo. Las animaciones y los PNG históricos conservan sus nombres.
+Los PNG históricos siguen el formato `G19_<PRODUCTO>_AAAAMMDDTHHMMZ.png`
+con la hora de observación UTC. La imagen vigente se llama
+`G19_<PRODUCTO>_latest.png`. Por ejemplo, True Color usa
+`G19_TRUECOLOR_20261204T0010Z.png` y `G19_TRUECOLOR_latest.png`.
+El archivo vigente se publica en Dropbox en la carpeta habitual de su serie.
+Se retiran las versiones de nombre anterior solo tras verificar el reemplazo.
+Las animaciones siguen llamándose `animation.mp4` y pueden usar PNG
+históricos de ambos formatos, con un fotograma por minuto de observación.

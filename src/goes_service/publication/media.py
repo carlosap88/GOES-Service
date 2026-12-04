@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable
@@ -72,11 +73,15 @@ class MediaPublication:
 
     def reconcile(self, active: set[tuple[str, str]], attempted: set[Path]) -> None:
         """Retry active series directly from the published local mirror."""
-        pending = [
-            image for image in latest_images_by_series(self.source)
-            if (image.parent.parent.parent.name.upper(), image.parent.name.upper()) in active
-            and image not in attempted and image.is_file()
-        ]
+        pending = []
+        for image in latest_images_by_series(self.source):
+            if image in attempted:
+                continue
+            domain = image.parent.parent.parent.name.upper()
+            product = image.parent.name.upper()
+            requested = "GOES_BANDS" if re.fullmatch(r"GOES_BANDS_C\d{2}", product) else product
+            if (domain, requested) in active:
+                pending.append(image)
         if pending:
             self.publish(pending)
         elif not attempted:

@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from goes_service.core.atomic import update_latest_image
+from goes_service.core.image_names import archived_filename
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
@@ -103,12 +104,6 @@ def _source_id(config: Mapping[str, Any], scan: Scan, source_file: Path) -> str:
     return f"GOES{match.group(1)}" if match else "GOES"
 
 
-def _timestamp(scan: Scan) -> str:
-    if scan.observed_at is not None:
-        return scan.observed_at.strftime("%Y%m%dT%H%M%SZ")
-    return _safe_component(scan.scan_id, "SCAN")
-
-
 def _normalize_inverted(values_c: np.ndarray, minimum_c: float, maximum_c: float) -> np.ndarray:
     if maximum_c <= minimum_c:
         raise ValueError("El máximo del canal RGB debe ser mayor que el mínimo.")
@@ -194,12 +189,11 @@ class SimpleWaterVaporProduct(BaseProduct):
         )
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, files[13])
-        timestamp = _timestamp(scan)
         output_dir = product_directory(
             self.output_root, domain_id, source_id, product_id,
             str(config.get("_output_layout", "standard")),
         )
-        output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
+        output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
         latest = output_dir / latest_filename(source_id, product_id)
         outputs = (output, latest)
 

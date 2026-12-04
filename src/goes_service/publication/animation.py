@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageOps
 
 from goes_service.core.atomic import atomic_write_text
-
-_FRAME_NAME = re.compile(r".*_(\d{8}T\d{6}Z)\.png")
+from goes_service.core.image_names import archive_observation
 
 
 class Animator:
@@ -29,15 +27,14 @@ class Animator:
 
     def _frames(self, source: Path) -> list[Path]:
         observed = {}
-        for path in sorted(source.glob("*.png")):
-            match = _FRAME_NAME.fullmatch(path.name)
-            if not match or not path.is_file():
+        for path in source.glob("*.png"):
+            archive = archive_observation(path)
+            if archive is None or not path.is_file():
                 continue
-            try:
-                timestamp = datetime.strptime(match[1], "%Y%m%dT%H%M%SZ")
-            except ValueError:
-                continue
-            observed[timestamp] = path
+            _, minute, modern = archive
+            rank = (modern, path.name)
+            if minute not in observed or rank > observed[minute][0]:
+                observed[minute] = (rank, path)
 
         if not observed:
             return []
@@ -45,7 +42,7 @@ class Animator:
         if self.history_minutes is not None:
             cutoff = ordered[-1] - timedelta(minutes=self.history_minutes)
             ordered = [timestamp for timestamp in ordered if timestamp >= cutoff]
-        return [observed[timestamp] for timestamp in ordered[-self.max_frames:]]
+        return [observed[timestamp][1] for timestamp in ordered[-self.max_frames:]]
 
     def render(self, source: Path, destination: Path) -> Path | None:
         frames = self._frames(source)
