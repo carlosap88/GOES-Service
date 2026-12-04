@@ -93,6 +93,17 @@ class MediaPublication:
     animator: Animator
     animation_frames: dict[tuple[str, str], int] | None = field(default=None)
 
+    def ensure_structure(self) -> None:
+        if self.publisher is None:
+            return
+        domains = {domain for domain, _ in self.animation_frames or {}}
+        try:
+            self.publisher.ensure_structure(domains)
+        except Exception:
+            log.exception("No se pudo preparar la estructura de carpetas GOES en Dropbox.")
+        else:
+            log.info("Dropbox GOES | carpetas verificadas en %s", self.publisher.root)
+
     def publish(self, images: Iterable[Path] | None = None) -> dict[str, int]:
         report = publish_media(self.source, self.cache, self.publisher, self.animator, images=images, animation_frames=self.animation_frames)
         return self._log_report(report)
