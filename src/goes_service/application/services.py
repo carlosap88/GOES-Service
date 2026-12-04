@@ -280,13 +280,24 @@ class ProcessingService:
         except Exception:
             log.exception("Falló la sincronización con Dropbox. El PNG local se conserva.")
 
+    @staticmethod
+    def _animation_frames(executions) -> dict[tuple[str, str], int]:
+        return {
+            (str(item["request"]["domain"]["id"]).strip().upper(),
+             str(item["overrides"].get("product_id", item["external_id"])).upper()
+             + (f"__{item['label_layer']}" if item["label_layer"] else "")):
+                item["request"].get("animation_frames", 10)
+            for item in executions if item["plugin_name"] != "manifest"
+        }
+
     def publish_current_media(self) -> dict[str, int]:
         if self.media_factory is None or self.publisher is None:
             raise ValueError("Habilite el publicador filesystem.")
         media = self.media_factory()
+        executions = self._executions()
+        media.animation_frames = self._animation_frames(executions)
         if not self.publisher.flat_latest:
             return media.publish()
-        executions = self._executions()
         self.restore_publication(executions)
         items = {}
         for execution in executions:
@@ -337,6 +348,7 @@ class ProcessingService:
         if self.media_factory is not None:
             try:
                 media = self.media_factory()
+                media.animation_frames = self._animation_frames(executions)
             except Exception:
                 log.exception("Dropbox no pudo iniciarse. El procesamiento local continúa.")
         else:
@@ -483,12 +495,7 @@ class ProcessingService:
                 if success:
                     paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
                     self._publish_media(media, paths, attempted_media, retry=True)
-            active_media = {
-                (str(item["request"]["domain"]["id"]).strip().upper(),
-                 str(item["overrides"].get("product_id", item["external_id"])).upper()
-                 + (f"__{item['label_layer']}" if item["label_layer"] else ""))
-                for item in executions if item["plugin_name"] != "manifest"
-            }
+            active_media = set(media.animation_frames)
             if self.publisher and not self.publisher.flat_latest:
                 try:
                     media.reconcile(active_media, attempted_media)
