@@ -88,7 +88,7 @@ def main(argv=None):
             console.print(f"{marker} [bold]{name}[/bold]: {state} [dim][{cfg.get('plugin')}][/dim]")
         return 0
 
-    if args.command in {"dropbox-authorize", "dropbox-list", "publish-media"}:
+    if args.command in {"dropbox-authorize", "dropbox-list"}:
         try:
             import dropbox as dropbox_sdk  # noqa: F401
         except ModuleNotFoundError:
