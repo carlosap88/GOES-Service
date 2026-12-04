@@ -107,6 +107,14 @@ class DropboxPublisher:
     def ensure_root(self) -> None:
         self._ensure_directory(self.root)
 
+    def ensure_structure(self, domains: set[str]) -> None:
+        self.ensure_root()
+        self._ensure_directory(self.root / "ANIMACIONES")
+        for domain in sorted(domains):
+            if not domain or PurePosixPath(domain).parts != (domain,) or domain == "..":
+                raise ValueError(f"Dominio inválido para Dropbox: {domain!r}")
+            self._ensure_directory(self.root / domain)
+
     def _upload(self, stream: BinaryIO, key: str, checksum: str):
         options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)
         first = stream.read(_CHUNK)
