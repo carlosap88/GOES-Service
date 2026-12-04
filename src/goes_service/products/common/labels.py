@@ -108,7 +108,7 @@ def _draw_points(
         tx, ty = pixels(point.lon + point.offset_x, point.lat + point.offset_y)
         if not all(isfinite(v) for v in (tx, ty)):
             tx, ty = x, y
-        size = max(8, round(point.font_size * scale))
+        size = max(8, round(point.font_size * scale)) * 1.05
         if size not in fonts:
             fonts[size] = ImageFont.truetype(str(font_path), size=size)
         font = fonts[size]
