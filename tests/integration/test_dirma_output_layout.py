@@ -26,7 +26,7 @@ def test_dirma_output_maps_back_to_stable_publication_tree(tmp_path, product, fo
         tmp_path / "published", output, source_layout="dirma", legacy_source_root=legacy,
     )
     directory = product_directory(output, "PERU", "GOES19", product, "dirma")
-    assert directory == output / "G19" / "Peru" / folder
+    assert directory == output / "G19" / "PERU" / folder
     archive = directory / f"GOES19_{product}_20261204T000000Z.png"
     directory.mkdir(parents=True)
     Image.new("RGB", (8, 8)).save(archive)
@@ -48,7 +48,7 @@ def test_channel_1_targets_peru_band_directory(tmp_path):
             "channel": 1,
         }, dry_run=True,
     )
-    assert result.outputs[1] == tmp_path / "GOES" / "G19" / "Peru" / "B01" / "G19_CH01_latest.png"
+    assert result.outputs[1] == tmp_path / "GOES" / "G19" / "PERU" / "B01" / "G19_CH01_latest.png"
 
 
 def test_utc_png_names_use_satellite_product_and_minutes(tmp_path):
@@ -81,6 +81,6 @@ def test_quicklook_output_uses_the_same_naming_convention(tmp_path):
         scan, {"_product_name": "goes_bands@peru", "_output_layout": "dirma",
                "domain": {"id": "PERU"}}, dry_run=True,
     )
-    base = root / "G19" / "Peru" / "Bands_C01"
+    base = root / "G19" / "PERU" / "Bands_C01"
     assert result.product == "goes_bands@peru"
     assert result.outputs == (base / "G19_BANDS_C01_20261204T0010Z.png", base / "G19_BANDS_C01_latest.png")
