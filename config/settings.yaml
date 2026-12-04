@@ -32,7 +32,7 @@ service:
 # =============================================================================
 
 paths:
-  input: "./data/input"
+  input: "/data/Input/GOES"
   ready: "./runtime/incoming-ready"
   output: "./data/output"
   cache: "./data/cache"
@@ -265,6 +265,7 @@ animation:
 
 retention:
   enabled: true
+  netcdf_enabled: false
   input_days: 3
   output_days: 30
   temp_hours: 24
