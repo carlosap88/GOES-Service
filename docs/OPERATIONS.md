@@ -178,3 +178,10 @@ márgenes transparentes del archivo original, ocupa aproximadamente el 2 %
 del área del PNG final. El logo mantiene su proporción y la barra de colores
 deja libre esa esquina. Las animaciones lo incorporan conforme entran nuevos
 PNG en sus secuencias.
+
+Si una subida manual funciona y el ciclo automático no publica, ejecute
+`doctor` con el mismo YAML de `ExecStart`. Las filas `dropbox:*` indican si
+está activado el publicador y muestran la ruta y el número de PNG vigentes del
+espejo local. El registro `Dropbox GOES` distingue publicaciones nuevas,
+archivos que ya estaban sincronizados y errores. Cada ciclo recupera también
+las series activas presentes en el espejo aunque no haya escaneos nuevos.

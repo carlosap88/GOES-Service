@@ -248,6 +248,7 @@ class ProcessingService:
             images = {
                 self.publisher.destination_for(path) for path in paths if path.name == "latest.png"
             }
+            images = {image for image in images if image.is_file()}
             if retry:
                 images -= attempted
             if images:
@@ -297,6 +298,8 @@ class ProcessingService:
                 media = self.media_factory()
             except Exception:
                 log.exception("Dropbox no pudo iniciarse. El procesamiento local continúa.")
+        else:
+            log.info("Dropbox GOES | desactivado en la configuración de este ciclo")
         attempted_media: set[Path] = set()
         run_names = [execution["run_name"] for execution in executions]
         rows = self.scan_repo.pending_for_products(
@@ -431,5 +434,14 @@ class ProcessingService:
                 if success:
                     paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
                     self._publish_media(media, paths, attempted_media, retry=True)
+            active_media = {
+                (str(item["request"]["domain"]["id"]).strip().upper(),
+                 str(item["overrides"].get("product_id", item["external_id"])).upper())
+                for item in executions if item["plugin_name"] != "manifest"
+            }
+            try:
+                media.reconcile(active_media, attempted_media)
+            except Exception:
+                log.exception("Falló la recuperación de publicaciones desde el espejo local.")
         log_freshness(self.freshness(executions))
         return results

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib import import_module
+from importlib.util import find_spec
+from shutil import which
 import sqlite3
 import sys
 
@@ -143,6 +145,33 @@ def _check_processing(settings: Settings) -> list[Check]:
     return checks
 
 
+def _check_dropbox(settings: Settings) -> list[Check]:
+    publishers = settings.section("publishers")
+    dropbox = publishers.get("dropbox", {})
+    enabled = dropbox.get("enabled") is True
+    checks = [Check(
+        "dropbox:mode", True,
+        "publicación integrada activa" if enabled else "desactivada en este YAML",
+    )]
+    if not enabled:
+        return checks
+
+    local = publishers.get("filesystem", {})
+    mirror = settings.resolve_path(local.get("destination", "./data/published"))
+    credentials = settings.resolve_path(
+        dropbox.get("credentials_file", "secrets/dropbox.credentials.json")
+    )
+    ffmpeg = str(settings.section("animation").get("ffmpeg", "ffmpeg"))
+    image_count = sum(path.is_file() for path in mirror.glob("*/*/*/latest.png"))
+    checks.extend([
+        Check("dropbox:local", local.get("enabled") is True, f"{mirror} · {image_count} PNG vigentes"),
+        Check("dropbox:credentials", credentials.is_file(), str(credentials)),
+        Check("dropbox:sdk", find_spec("dropbox") is not None, "extra .[dropbox]"),
+        Check("dropbox:ffmpeg", which(ffmpeg) is not None, ffmpeg),
+    ])
+    return checks
+
+
 def run_doctor(settings: Settings) -> list[Check]:
     checks = _check_paths(settings)
 
@@ -157,5 +186,6 @@ def run_doctor(settings: Settings) -> list[Check]:
     checks.append(_check_database(settings))
     checks.extend(_check_provider(settings))
     checks.extend(_check_processing(settings))
+    checks.extend(_check_dropbox(settings))
 
     return checks

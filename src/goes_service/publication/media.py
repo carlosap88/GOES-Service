@@ -61,19 +61,34 @@ class MediaPublication:
 
     def publish(self, images: Iterable[Path] | None = None) -> dict[str, int]:
         report = publish_media(self.source, self.cache, self.publisher, self.animator, images=images)
-        if report["images"] or report["animations"] or report["errors"]:
-            log.info("Dropbox GOES | PNG=%d | MP4=%d | errores=%d",
-                     report["images"], report["animations"], report["errors"])
+        log.info(
+            "Dropbox GOES | series=%d | PNG=%d | MP4=%d | sin cambios=%d | errores=%d",
+            report["series"], report["images"], report["animations"],
+            report["unchanged"], report["errors"],
+        )
         return report
+
+
+    def reconcile(self, active: set[tuple[str, str]], attempted: set[Path]) -> None:
+        """Retry active series directly from the published local mirror."""
+        pending = [
+            image for image in self.source.glob("*/*/*/latest.png")
+            if (image.parent.parent.parent.name.upper(), image.parent.name.upper()) in active
+            and image not in attempted and image.is_file()
+        ]
+        if pending:
+            self.publish(pending)
+        elif not attempted:
+            log.warning("Dropbox GOES | no hay latest.png de solicitudes activas en %s", self.source)
 
 
 def build_media_publisher(settings: Settings) -> MediaPublication:
     config = settings.section("publishers")
     dropbox = config.get("dropbox", {})
     filesystem = config.get("filesystem", {})
-    if not dropbox.get("enabled"):
+    if dropbox.get("enabled") is not True:
         raise ValueError("Active publishers.dropbox.enabled en la configuración.")
-    if not filesystem.get("enabled"):
+    if filesystem.get("enabled") is not True:
         raise ValueError("Active el publicador local para usar su histórico de PNG.")
     options = settings.section("animation")
     source = settings.resolve_path(filesystem.get("destination", "./data/published"))

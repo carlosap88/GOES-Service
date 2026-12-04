@@ -214,6 +214,9 @@ def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(sett
             if image.parent.name == "PERU" and events.count("dropbox:PERU") == 1:
                 raise OSError("Dropbox no disponible")
 
+        def reconcile(self, active, attempted):
+            assert active == {("LIMA", "GOES_TRUECOLOR"), ("PERU", "GOES_TRUECOLOR")}
+
     media = Media()
     service.media_factory = lambda: media
     monkeypatch.setattr(service.registry, "create", lambda name: Product())

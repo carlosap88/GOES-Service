@@ -219,3 +219,22 @@ def test_operational_animation_selects_latest_ten_without_time_window(tmp_path):
     assert [p.name for p in animator._frames(tmp_path)] == [
         f"GOES_202612{index:02d}T150000Z.png" for index in range(3, 13)
     ]
+
+
+def test_reconcile_uploads_only_active_series_missing_from_cycle(tmp_path):
+    from goes_service.publication.media import MediaPublication
+
+    local = tmp_path / "published"
+    api = FakeDropbox()
+    publisher = dropbox.DropboxPublisher(api)
+    found = {}
+
+    for domain in ("PERU", "LIMA", "SUDAMERICA"):
+        image = local / domain / "GOES19" / "GOES_CH01" / "latest.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(domain.encode())
+        found[domain] = image
+
+    service = MediaPublication(local, tmp_path / "cache", publisher, Animator("ffmpeg", None, 10, 4, 1280))
+    service.reconcile({("PERU", "GOES_CH01"), ("LIMA", "GOES_CH01")}, {found["LIMA"]})
+    assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_CH01/latest.png"]
