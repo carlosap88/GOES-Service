@@ -373,3 +373,28 @@ def test_dirma_flat_publication_renders_and_uploads_the_requested_animation(tmp_
         str(downloaded),
     ], text=True)
     assert "codec_name=h264" in probe and "nb_frames=2" in probe
+
+
+def test_local_animation_survives_dropbox_folder_failure(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg unavailable")
+
+    class OfflineDropbox(FakeDropbox):
+        def files_create_folder_v2(self, path, *, autorename):
+            raise OSError("Dropbox unavailable")
+
+    source = tmp_path / "published"
+    relative = PurePosixPath("ANTARTIDA/GOES19/GOES_CH13")
+    folder = source.joinpath(*relative.parts)
+    folder.mkdir(parents=True)
+    image = Image.new("RGB", (32, 32), "blue")
+    image.save(folder / "G19_CH13_20261204T0430Z.png")
+    image.save(folder / "G19_CH13_latest.png")
+    cache = tmp_path / "cache"
+    report = publish_media(
+        source, cache, dropbox.DropboxPublisher(OfflineDropbox()),
+        Animator(ffmpeg, None, 10, 4, 1280),
+    )
+    assert report["errors"] == 2 and report["animations"] == 0
+    assert (cache.joinpath(*relative.parts) / "animation.mp4").stat().st_size > 0
