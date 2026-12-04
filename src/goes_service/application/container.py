@@ -114,6 +114,12 @@ def _build_request_service(
     return RequestService(repository)
 
 
+
+def _build_media_publisher(settings: Settings):
+    from goes_service.publication.media import build_media_publisher
+
+    return build_media_publisher(settings)
+
 def build_container(settings: Settings) -> Container:
     project_root = settings.project_root
 
@@ -190,6 +196,9 @@ def build_container(settings: Settings) -> Container:
         max_attempts=int(workflow.get("max_attempts", 3)),
         publisher=publisher,
         output_layout=output_layout,
+        media_factory=(
+            lambda: _build_media_publisher(settings)
+        ) if settings.section("publishers").get("dropbox", {}).get("enabled") else None,
         max_image_age_minutes=int(settings.section("monitoring").get("max_image_age_minutes", 25)),
     )
 

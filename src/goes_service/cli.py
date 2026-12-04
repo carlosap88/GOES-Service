@@ -138,7 +138,8 @@ def main(argv=None):
 
         configure_logging(s.path("logs") / "dropbox", str(s.section("service").get("log_level", "INFO")))
         try:
-            with ProcessLock(s.path("state") / "dropbox-media.lock"):
+            lock = s.section("service").get("lock_file", "./runtime/goes-service.lock")
+            with ProcessLock(s.resolve_path(lock)):
                 report = run_media(s)
         except (OSError, ValueError, KeyError, LockError) as exc:
             console.print(str(exc), markup=False)

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Iterable
 
 from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
 from goes_service.core.config import Settings
@@ -12,9 +14,11 @@ log = logging.getLogger(__name__)
 
 
 def publish_media(
-    source: Path, cache: Path, publisher: DropboxPublisher, animator: Animator
+    source: Path, cache: Path, publisher: DropboxPublisher, animator: Animator,
+    *, images: Iterable[Path] | None = None,
 ) -> dict[str, int]:
-    series = sorted(path for path in source.glob("*/*/*/latest.png") if path.is_file())
+    candidates = source.glob("*/*/*/latest.png") if images is None else images
+    series = sorted({path for path in candidates if path.name == "latest.png" and path.is_file()})
     report = {"series": len(series), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
     try:
         publisher.ensure_root()
@@ -48,7 +52,22 @@ def publish_media(
     return report
 
 
-def run_media(settings: Settings) -> dict[str, int]:
+@dataclass
+class MediaPublication:
+    source: Path
+    cache: Path
+    publisher: DropboxPublisher
+    animator: Animator
+
+    def publish(self, images: Iterable[Path] | None = None) -> dict[str, int]:
+        report = publish_media(self.source, self.cache, self.publisher, self.animator, images=images)
+        if report["images"] or report["animations"] or report["errors"]:
+            log.info("Dropbox GOES | PNG=%d | MP4=%d | errores=%d",
+                     report["images"], report["animations"], report["errors"])
+        return report
+
+
+def build_media_publisher(settings: Settings) -> MediaPublication:
     config = settings.section("publishers")
     dropbox = config.get("dropbox", {})
     filesystem = config.get("filesystem", {})
@@ -65,9 +84,13 @@ def run_media(settings: Settings) -> dict[str, int]:
     )
     animator = Animator(
         ffmpeg=str(options.get("ffmpeg", "ffmpeg")),
-        history_minutes=int(options.get("history_minutes", 120)),
-        max_frames=int(options.get("max_frames", 12)),
+        history_minutes=None,
+        max_frames=10,
         fps=int(options.get("fps", 4)),
         max_dimension=int(options.get("max_dimension", 1280)),
     )
-    return publish_media(source, cache, publisher, animator)
+    return MediaPublication(source, cache, publisher, animator)
+
+
+def run_media(settings: Settings) -> dict[str, int]:
+    return build_media_publisher(settings).publish()

@@ -46,14 +46,14 @@ antes y después de la recuperación.
 
 ## Dropbox y animaciones
 
-El temporizador `goes-service-dropbox.timer` es independiente del ciclo de
-descarga NOAA. Primero sincroniza las últimas imágenes de todas las series y
-después renderiza sus animaciones. Lee los PNG del publicador local y usa la
-estructura `<dominio>/<satélite>/<producto>`. En Dropbox mantiene dos rutas
-fijas por serie, `latest.png` y `animation.mp4`, mediante reemplazo sin
-renombrado automático. Compara la huella de Dropbox antes de enviar archivos y
-verifica la huella devuelta después de subirlos. Los PNG fechados, los NetCDF
-y los fotogramas temporales quedan en DIRMA.
+El ciclo principal de GOES-Service publica en Dropbox al completar cada
+producto con `latest.png`. Envía la imagen primero y luego renderiza y publica
+el MP4 con las últimas 10 escenas de esa serie, ordenadas por hora de
+observación. Dropbox conserva las rutas fijas `latest.png` y `animation.mp4`
+por dominio, satélite y producto, con reemplazo y sin renombrado automático.
+Los PNG fechados y los NetCDF se conservan en DIRMA según su configuración.
+Si falla Dropbox o FFmpeg, el producto local conserva su estado y el
+siguiente ciclo recupera la sincronización sin recalcular el producto.
 
 ### Autorizar una cuenta
 
@@ -95,27 +95,30 @@ y los fotogramas temporales quedan en DIRMA.
    histórica `/GOES-Service` se interpreta como la nueva ruta, y cualquier
    otro destino se rechaza. La migración no elimina publicaciones antiguas.
 
-### Programar en Ubuntu
+### Ejecutar y verificar en Ubuntu
 
-Desde su clon operativo, ejecute `bash scripts/install-dropbox-timer.sh config/settings.site.yaml` con la
-cuenta habitual de GOES-Service. El script configura las unidades para ese clon
-y activa la ejecución cada cinco minutos. Para la instalación empaquetada bajo
-`/opt`, el instalador ya copia las unidades. Una vez configurado
-`/etc/goes-service/settings.yaml`, active el temporizador con
-`sudo systemctl enable --now goes-service-dropbox.timer`.
+Habilite Dropbox en el archivo que usa el temporizador principal y mantenga
+`goes-service-cycle.timer`. Si activó un temporizador separado en una versión
+anterior, desactívelo:
 
 ```bash
-systemctl list-timers goes-service-dropbox.timer
-sudo journalctl -u goes-service-dropbox.service -n 60 --no-pager
+sudo systemctl disable --now goes-service-dropbox.timer
+sudo systemctl stop goes-service-dropbox.service
 ```
 
-Por defecto, las animaciones usan hasta 12 PNG dentro de los 120 minutos
-anteriores a la última escena, ordenados por hora de observación. El vídeo
-H.264 usa 4 fotogramas por segundo y un lado máximo de 1280 px. Se requieren
-al menos dos escenas. Si falla FFmpeg o la subida, la versión remota existente
-permanece disponible. Se publica la imagen aunque falle la animación. Puede
-ajustar estos valores en `animation`. El historial de versiones que gestiona
-Dropbox depende de la cuenta y es independiente de los dos archivos activos.
+Se puede ejecutar un primer ciclo con el comando `run` o esperar el próximo
+disparo del temporizador. Consulte las publicaciones en el journal principal.
+
+```bash
+sudo journalctl -u goes-service-cycle.service -n 60 --no-pager
+```
+
+El MP4 usa 4 fotogramas por segundo y un lado máximo de 1280 px por defecto.
+Hasta reunir 10 escenas se usan las disponibles, con un mínimo de dos.
+`publish-media` queda disponible para recuperar publicaciones manualmente
+sin consultar NOAA. Utilice la misma configuración del ciclo principal para
+que ambos comandos compartan el bloqueo. El historial de versiones que
+gestiona Dropbox depende de la cuenta.
 
 ### Listar carpetas Dropbox
 

@@ -15,8 +15,11 @@ _FRAME_NAME = re.compile(r".*_(\d{8}T\d{6}Z)\.png")
 
 
 class Animator:
-    def __init__(self, ffmpeg: str, history_minutes: int, max_frames: int, fps: int, max_dimension: int):
-        if history_minutes < 1 or max_frames < 2 or fps < 1 or max_dimension < 2:
+    def __init__(self, ffmpeg: str, history_minutes: int | None, max_frames: int, fps: int, max_dimension: int):
+        if (
+            (history_minutes is not None and history_minutes < 1)
+            or max_frames < 2 or fps < 1 or max_dimension < 2
+        ):
             raise ValueError("Configuración de animación inválida.")
         self.ffmpeg = ffmpeg
         self.history_minutes = history_minutes
@@ -38,8 +41,11 @@ class Animator:
 
         if not observed:
             return []
-        cutoff = max(observed) - timedelta(minutes=self.history_minutes)
-        return [observed[timestamp] for timestamp in sorted(observed) if timestamp >= cutoff][-self.max_frames:]
+        ordered = sorted(observed)
+        if self.history_minutes is not None:
+            cutoff = ordered[-1] - timedelta(minutes=self.history_minutes)
+            ordered = [timestamp for timestamp in ordered if timestamp >= cutoff]
+        return [observed[timestamp] for timestamp in ordered[-self.max_frames:]]
 
     def render(self, source: Path, destination: Path) -> Path | None:
         frames = self._frames(source)

@@ -183,3 +183,42 @@ def test_cycle_restores_previous_publication_without_regenerating(settings, tmp_
     assert processing.freshness()["products"][0]["state"] == "ok"
     assert all(processing.publisher.destination_for(path).is_file() for path in outputs)
     assert processing.restore_publication() == (0, 0)
+
+
+def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(settings, monkeypatch):
+    settings.raw["publishers"] = {
+        "filesystem": {"enabled": True, "destination": str(settings.path("output") / "public")}
+    }
+    create_scan(settings)
+    container = build_container(settings)
+    service = container.processing_service
+    service.products["truecolor"] = {"enabled": True}
+    monkeypatch.setattr(container.request_service, "get_active_requests", lambda: [
+        {"request_id": name, "product": {"id": "GOES_TRUECOLOR"}, "domain": {"id": name}}
+        for name in ("LIMA", "PERU")
+    ])
+    events = []
+
+    class Product:
+        def process(self, scan, config, *, dry_run=False):
+            domain = config["domain"]["id"]
+            events.append(f"png:{domain}")
+            paths = make_image(settings.path("output") / domain, "20261203T220000Z", "blue")
+            return ProductResult(config["_product_name"], scan.scan_id, RunStatus.SUCCEEDED, paths)
+
+    class Media:
+        def publish(self, inputs):
+            (image,) = inputs
+            assert image.is_file() and image.name == "latest.png"
+            events.append(f"dropbox:{image.parent.name}")
+            if image.parent.name == "PERU" and events.count("dropbox:PERU") == 1:
+                raise OSError("Dropbox no disponible")
+
+    media = Media()
+    service.media_factory = lambda: media
+    monkeypatch.setattr(service.registry, "create", lambda name: Product())
+    runner = Orchestrator(container)
+    assert [r.status for r in runner.run(skip_download=True)[1]] == [RunStatus.SUCCEEDED] * 2
+    assert events == ["png:LIMA", "dropbox:LIMA", "png:PERU", "dropbox:PERU"]
+    assert runner.run(skip_download=True)[1] == []
+    assert events[-2:] == ["dropbox:LIMA", "dropbox:PERU"]

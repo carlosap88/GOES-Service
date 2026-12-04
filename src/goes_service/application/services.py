@@ -62,6 +62,7 @@ class ProcessingService:
         publisher=None,
         max_image_age_minutes: int = 25,
         output_layout: str = "standard",
+        media_factory=None,
     ) -> None:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
@@ -74,6 +75,7 @@ class ProcessingService:
         self.publisher = publisher
         self.max_image_age_minutes = max_image_age_minutes
         self.output_layout = output_layout
+        self.media_factory = media_factory
 
     @staticmethod
     def _external_product_id(request: dict[str, Any]) -> str:
@@ -225,6 +227,21 @@ class ProcessingService:
             log.info("Publicación restaurada para %s, observado %s.", name, success["observed_at"])
         return restored, failed
 
+    def _publish_media(self, media, paths, attempted: set[Path], *, retry: bool = False) -> None:
+        if media is None or self.publisher is None:
+            return
+        try:
+            images = {
+                self.publisher.destination_for(path) for path in paths if path.name == "latest.png"
+            }
+            if retry:
+                images -= attempted
+            if images:
+                attempted.update(images)
+                media.publish(images)
+        except Exception:
+            log.exception("Falló la sincronización con Dropbox. El PNG local se conserva.")
+
     def preview(self, scans: list[Scan], limit: int = 100) -> list[ProductResult]:
         results: list[ProductResult] = []
         executions = self._executions()
@@ -260,6 +277,13 @@ class ProcessingService:
             log.info("No existen solicitudes GOES activas.")
             return results
 
+        media = None
+        if self.media_factory is not None:
+            try:
+                media = self.media_factory()
+            except Exception:
+                log.exception("Dropbox no pudo iniciarse. El procesamiento local continúa.")
+        attempted_media: set[Path] = set()
         run_names = [execution["run_name"] for execution in executions]
         rows = self.scan_repo.pending_for_products(
             run_names,
@@ -313,6 +337,8 @@ class ProcessingService:
                         self.publisher.publish(result.outputs)
                     self.run_repo.save(result)
                     results.append(result)
+                    if result.status == RunStatus.SUCCEEDED:
+                        self._publish_media(media, result.outputs, attempted_media)
                     log.info(
                         "Producto %s completado en %.2f s.",
                         external_id,
@@ -370,5 +396,11 @@ class ProcessingService:
                 self.markers.set(scan.scan_id, "DONE")
 
         self.restore_publication(executions)
+        if media is not None:
+            for run_name in dict.fromkeys(run_names):
+                success = self.run_repo.latest_success(run_name)
+                if success:
+                    paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
+                    self._publish_media(media, paths, attempted_media, retry=True)
         log_freshness(self.freshness(executions))
         return results

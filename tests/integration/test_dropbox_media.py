@@ -209,3 +209,13 @@ def test_existing_goes_folder_accepted_without_modifying_siblings(tmp_path):
     report = publish_media(tmp_path / "empty", tmp_path / "cache", dropbox.DropboxPublisher(api), None)
     assert not report["errors"]
     assert api.data == original
+
+
+def test_operational_animation_selects_latest_ten_without_time_window(tmp_path):
+    for index in range(12):
+        (tmp_path / f"GOES_202612{index + 1:02d}T150000Z.png").touch()
+    (tmp_path / "latest.png").touch()
+    animator = Animator("ffmpeg", None, 10, 4, 1280)
+    assert [p.name for p in animator._frames(tmp_path)] == [
+        f"GOES_202612{index:02d}T150000Z.png" for index in range(3, 13)
+    ]

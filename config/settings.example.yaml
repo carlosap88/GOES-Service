@@ -121,8 +121,6 @@ publishers:
 
 animation:
   ffmpeg: ffmpeg
-  history_minutes: 120
-  max_frames: 12
   fps: 4
   max_dimension: 1280
 
