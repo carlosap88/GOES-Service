@@ -32,11 +32,12 @@ def publish_media(
 
 def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: Animator) -> dict[str, int]:
     report = {"series": len(items), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
-    try:
-        publisher.ensure_root()
-    except Exception:
-        log.exception("No se pudo comprobar o crear la carpeta de publicación GOES en Dropbox.")
-        report["errors"] += 1
+    if not items:
+        try:
+            publisher.ensure_root()
+        except Exception:
+            log.exception("No se pudo comprobar o crear la carpeta de publicación GOES en Dropbox.")
+            report["errors"] += 1
         return report
 
     for image, relative, history in items:
@@ -54,14 +55,21 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: A
             video = animator.render(
                 history, cache.joinpath(*relative.parts), series=image_prefix(satellite, product),
             )
-            if video:
-                changed = publisher.publish(video, relative)
-                report["animations" if changed else "unchanged"] += 1
-            else:
-                log.info("Animación pendiente de PNG históricos para %s.", relative)
         except Exception:
             report["errors"] += 1
-            log.exception("Falló la animación de %s.", relative)
+            log.exception("Falló la generación del MP4 de %s.", relative)
+            continue
+        if video is None:
+            log.info("Animación pendiente de PNG históricos para %s.", relative)
+            continue
+        log.info("MP4 local de %s: %s", relative, video)
+        try:
+            changed = publisher.publish(video, relative)
+        except Exception:
+            report["errors"] += 1
+            log.exception("Falló la subida a Dropbox. El MP4 se conserva en %s.", video)
+        else:
+            report["animations" if changed else "unchanged"] += 1
 
     return report
 
