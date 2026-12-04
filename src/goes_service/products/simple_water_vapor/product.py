@@ -189,12 +189,14 @@ class SimpleWaterVaporProduct(BaseProduct):
         )
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, files[13])
+        layer = config.get("_label_layer")
+        output_id = f"{product_id}__{layer}" if layer else product_id
         output_dir = product_directory(
-            self.output_root, domain_id, source_id, product_id,
+            self.output_root, domain_id, source_id, output_id,
             str(config.get("_output_layout", "standard")),
         )
-        output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
-        latest = output_dir / latest_filename(source_id, product_id)
+        output = output_dir / archived_filename(source_id, output_id, scan.observed_at, scan.scan_id)
+        latest = output_dir / latest_filename(source_id, output_id)
         write_latest = config.get("_write_latest", True)
         outputs = (output, latest) if write_latest else (output,)
 

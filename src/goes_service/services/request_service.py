@@ -10,6 +10,7 @@ las correspondientes a GOES y las ordena por prioridad.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -61,6 +62,12 @@ class RequestService:
             goes_requests,
             key=self._priority_key,
         )
+
+    def resolve_labels(self, reference: str) -> Path:
+        resolver = getattr(self._repository, "resolve_labels", None)
+        if resolver is None:
+            raise ValueError("El origen de solicitudes no admite archivos de puntos.")
+        return resolver(reference)
 
     def get_active_domains(self) -> list[dict[str, Any]]:
         """

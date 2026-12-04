@@ -19,6 +19,7 @@ from matplotlib.colors import LinearSegmentedColormap, Normalize
 from PIL import Image
 
 from .branding import LogoBox
+from .labels import apply_geographic_labels
 
 LOGGER = logging.getLogger(__name__)
 
@@ -475,6 +476,9 @@ def apply_boundaries(
             finally:
                 plt.close(figure)
 
+    labels = config.get("_labels_file")
+    if labels:
+        rendered_image = apply_geographic_labels(rendered_image, domain, Path(labels))
     if include_colorbar:
         return apply_raster_colorbar(rendered_image, project_root, config)
     return rendered_image

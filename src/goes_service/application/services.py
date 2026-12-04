@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -184,13 +185,25 @@ class ProcessingService:
                 )
                 continue
 
+            labels_ref = str(request.get("labels_attachment") or "").strip()
+            layer = ""
+            run_name = f"{external_id.lower()}@{domain_id.lower()}"
+            if labels_ref and plugin_name != "manifest":
+                layer = str(request.get("request_id") or "").strip().upper()
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,79}", layer):
+                    log.warning("Solicitud con archivo de puntos omitida: SOLICITUD_ID inválido %r.", layer)
+                    continue
+                run_name = f"{run_name}#{layer.lower()}"
+
             executions.append(
                 {
                     "request": request,
                     "external_id": external_id,
                     "product_name": product_name,
                     "plugin_name": plugin_name,
-                    "run_name": f"{external_id.lower()}@{domain_id.lower()}",
+                    "run_name": run_name,
+                    "labels_ref": labels_ref if layer else "",
+                    "label_layer": layer,
                     "overrides": definition["overrides"],
                 }
             )
@@ -329,6 +342,7 @@ class ProcessingService:
         else:
             log.info("Dropbox GOES | desactivado en la configuración de este ciclo")
         attempted_media: set[Path] = set()
+        labels_cache: dict[str, Path] = {}
         run_names = [execution["run_name"] for execution in executions]
         rows = self.scan_repo.pending_for_products(
             run_names,
@@ -381,6 +395,12 @@ class ProcessingService:
                         domain.get("id", ""),
                         scan.scan_id,
                     )
+                    labels_ref = execution["labels_ref"]
+                    if labels_ref:
+                        if labels_ref not in labels_cache:
+                            labels_cache[labels_ref] = self.request_service.resolve_labels(labels_ref)
+                        local["_labels_file"] = labels_cache[labels_ref]
+                        local["_label_layer"] = execution["label_layer"]
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
                     if self.publisher and result.status == RunStatus.SUCCEEDED:
@@ -465,7 +485,8 @@ class ProcessingService:
                     self._publish_media(media, paths, attempted_media, retry=True)
             active_media = {
                 (str(item["request"]["domain"]["id"]).strip().upper(),
-                 str(item["overrides"].get("product_id", item["external_id"])).upper())
+                 str(item["overrides"].get("product_id", item["external_id"])).upper()
+                 + (f"__{item['label_layer']}" if item["label_layer"] else ""))
                 for item in executions if item["plugin_name"] != "manifest"
             }
             if self.publisher and not self.publisher.flat_latest:

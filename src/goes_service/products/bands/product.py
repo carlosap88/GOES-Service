@@ -13,6 +13,8 @@ from goes_service.core.image_names import archived_filename
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.header import add_product_header
+from goes_service.products.common.labels import apply_native_labels
+from goes_service.products.common.remap import read_projection
 from goes_service.products.common.output_paths import latest_filename, product_directory
 
 
@@ -82,7 +84,8 @@ def _normalize(array: np.ndarray, low: float, high: float) -> np.ndarray:
 
 
 def _save_gray(
-    path: Path, array: np.ndarray, config: Mapping[str, Any], scan: Scan, channel: int
+    path: Path, array: np.ndarray, config: Mapping[str, Any], scan: Scan, channel: int,
+    source: Path,
 ) -> None:
     low = float(config.get("percentile_low", 1.0))
     high = float(config.get("percentile_high", 99.0))
@@ -95,6 +98,8 @@ def _save_gray(
 
     path.parent.mkdir(parents=True, exist_ok=True)
     image = Image.fromarray(_normalize(array, low, high), mode="L")
+    if config.get("_labels_file"):
+        image = apply_native_labels(image.convert("RGB"), read_projection(source), Path(config["_labels_file"]))
     image = add_product_header(image, scan, f"BANDA C{channel:02d} GRIS")
     temporary = path.with_suffix(path.suffix + ".part")
     image.save(temporary, format="PNG", optimize=True)
@@ -146,7 +151,8 @@ class BandsProduct(BaseProduct):
         layout = str(config.get("_output_layout", "standard"))
         jobs = []
         for channel in channels:
-            product = f"GOES_BANDS_C{channel:02d}"
+            layer = config.get("_label_layer")
+            product = f"GOES_BANDS_C{channel:02d}" + (f"__{layer}" if layer else "")
             directory = product_directory(self.output_root, domain_id, satellite, product, layout)
             archive = directory / archived_filename(satellite, product, scan.observed_at, scan.scan_id)
             latest = directory / latest_filename(satellite, product)
@@ -169,7 +175,7 @@ class BandsProduct(BaseProduct):
 
         for channel, archive, latest in jobs:
             array = _read_array(files[channel])
-            _save_gray(archive, array, config, scan, channel)
+            _save_gray(archive, array, config, scan, channel, files[channel])
             if write_latest:
                 update_latest_image(archive, latest)
 

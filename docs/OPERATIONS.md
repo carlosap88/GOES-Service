@@ -201,3 +201,37 @@ El archivo vigente se publica en Dropbox en la carpeta habitual de su serie.
 Se retiran las versiones de nombre anterior solo tras verificar el reemplazo.
 Las animaciones siguen llamándose `animation.mp4` y pueden usar PNG
 históricos de ambos formatos, con un fotograma por minuto de observación.
+
+## Capas de puntos por solicitud de AppSheet
+
+Agregue una columna opcional `ARCHIVO_PUNTOS` en la pestaña `SOLICITUDES`.
+En AppSheet, regenere la tabla y configure esa columna con el tipo **File**.
+Adjunte el INI a la solicitud. Puede dejar el campo vacío para generar el
+producto habitual.
+
+GOES-Service admite la ruta relativa que guarda AppSheet y enlaces HTTPS de
+`drive.google.com` con ID de archivo. Las rutas relativas se buscan desde la
+carpeta que contiene la hoja. Si AppSheet usa otra base, indique el ID de su
+carpeta en `google_sheets.labels_folder_id`. Comparta la carpeta de carga con
+la misma cuenta de servicio que utiliza GOES-Service, con permiso de lectura,
+y habilite Google Drive API en su proyecto de Google Cloud.
+
+```yaml
+google_sheets:
+  labels_column: ARCHIVO_PUNTOS
+  labels_directory: ./utils/labels
+  # labels_folder_id: ID_DE_LA_CARPETA_BASE
+```
+
+Los INI se guardan como `utils/labels/<id-de-Drive>.ini`. Ajuste la ruta a un
+directorio escribible por la cuenta del servicio si ejecuta GOES-Service desde
+una instalación empaquetada. El servicio comprueba la integridad de la
+descarga y reutiliza el archivo local si el contenido sigue siendo el mismo.
+
+Cada sección del INI define `label`, `lon`, `lat` y, opcionalmente, tamaño,
+desplazamiento en grados, color y símbolo. Se dibujan los puntos dentro del
+dominio o del disco ABI visible. El nombre y la carpeta de cada salida con
+capa incluyen el ID de la solicitud, por ejemplo `B01__SOL-101`. Así pueden
+coexistir capas distintas para el mismo producto y dominio. Si falla un
+adjunto, el servicio registra el error de esa solicitud y continúa con las demás
+según la configuración de reintentos.

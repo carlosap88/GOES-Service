@@ -95,7 +95,11 @@ class MediaPublication:
                 continue
             domain = image.parent.parent.parent.name.upper()
             product = image.parent.name.upper()
-            requested = "GOES_BANDS" if re.fullmatch(r"GOES_BANDS_C\d{2}", product) else product
+            family, separator, layer = product.partition("__")
+            requested = (
+                f"GOES_BANDS{separator}{layer}" if re.fullmatch(r"GOES_BANDS_C\d{2}", family)
+                else product
+            )
             if (domain, requested) in active:
                 pending.append(image)
         if pending:

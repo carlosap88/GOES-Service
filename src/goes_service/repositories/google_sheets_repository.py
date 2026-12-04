@@ -18,6 +18,8 @@ from typing import Any
 import gspread
 from google.oauth2.service_account import Credentials
 
+from .drive_labels import DriveLabels
+
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +43,9 @@ class GoogleSheetsConfig:
     requests_sheet: str = "SOLICITUDES"
     domains_sheet: str = "DOMINIOS"
     products_sheet: str = "CATALOGO_PRODUCTOS"
+    labels_column: str = "ARCHIVO_PUNTOS"
+    labels_directory: Path = Path("utils/labels")
+    labels_folder_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.spreadsheet_id.strip():
@@ -62,6 +67,7 @@ class GoogleSheetsRepository:
     def __init__(self, config: GoogleSheetsConfig) -> None:
         self._config = config
         self._spreadsheet: gspread.Spreadsheet | None = None
+        self._drive_labels: DriveLabels | None = None
 
     def connect(self) -> None:
         """Establece la conexión con Google Sheets."""
@@ -77,11 +83,21 @@ class GoogleSheetsRepository:
             self._spreadsheet = client.open_by_key(
                 self._config.spreadsheet_id
             )
+            self._drive_labels = DriveLabels(
+                client.http_client.session, self._config.spreadsheet_id,
+                self._config.labels_directory, self._config.labels_folder_id,
+            )
 
         except Exception as exc:
             raise GoogleSheetsRepositoryError(
                 "No se pudo conectar con Google Sheets"
             ) from exc
+
+    def resolve_labels(self, reference: str) -> Path:
+        if self._drive_labels is None:
+            self.connect()
+        assert self._drive_labels is not None
+        return self._drive_labels.download(reference)
 
     def get_active_requests(self) -> list[dict[str, Any]]:
         """
@@ -138,7 +154,10 @@ class GoogleSheetsRepository:
                 continue
 
             try:
-                normalized = self._build_request(request=request, domain=domain, product=product)
+                normalized = self._build_request(
+                    request=request, domain=domain, product=product,
+                    labels_column=self._config.labels_column,
+                )
             except GoogleSheetsRepositoryError as exc:
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: %s",
@@ -206,6 +225,7 @@ class GoogleSheetsRepository:
         request: dict[str, Any],
         domain: dict[str, Any],
         product: dict[str, Any],
+        labels_column: str = "ARCHIVO_PUNTOS",
     ) -> dict[str, Any]:
         """Construye una configuración normalizada para el pipeline."""
 
@@ -216,6 +236,7 @@ class GoogleSheetsRepository:
             "user": cls._text(request.get("USUARIO")),
             "requested_at": cls._text(request.get("FECHA_SOLICITUD")),
             "observations": cls._text(request.get("OBSERVACIONES")),
+            "labels_attachment": cls._text(request.get(labels_column)),
 
             "source": cls._text(product.get("FUENTE")).upper(),
 

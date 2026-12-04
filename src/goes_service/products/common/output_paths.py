@@ -27,24 +27,26 @@ def product_directory(
            for part in (domain, satellite, product)):
         raise ValueError("Identificador de dominio, satélite o producto inválido para la ruta DIRMA.")
     satellite = re.sub(r"^GOES[-_]?(\d{2})$", r"G\1", satellite)
+    product, separator, layer = product.partition("__")
     channel = re.fullmatch(r"GOES_CH(\d{2}(_ALT)?)", product)
     folder = f"B{channel[1]}" if channel else _PRODUCTS.get(product, product)
     if product.startswith("GOES_BANDS_C"):
         folder = "Bands_" + product.rsplit("_", 1)[1]
-    return root / satellite / _DOMAINS.get(domain, domain) / folder
+    return root / satellite / _DOMAINS.get(domain, domain) / f"{folder}{separator}{layer}"
 
 
 def publication_relative_path(relative: Path) -> Path:
     """Translate a path from the DIRMA disk to the stable publication tree."""
     satellite, domain, product, *rest = relative.parts
     satellite = re.sub(r"^G(\d{2})$", r"GOES\1", satellite)
+    product, separator, layer = product.partition("__")
     channel = re.fullmatch(r"B(\d{2}(_ALT)?)", product)
     product_id = f"GOES_CH{channel[1]}" if channel else next(
         (key for key, folder in _PRODUCTS.items() if folder == product), product
     )
     if re.fullmatch(r"Bands_C\d{2}", product):
         product_id = f"GOES_{product.upper()}"
-    return Path(domain.upper(), satellite, product_id, *rest)
+    return Path(domain.upper(), satellite, f"{product_id}{separator}{layer}", *rest)
 
 
 def latest_filename(satellite: str, product: str) -> str:

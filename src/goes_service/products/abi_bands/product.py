@@ -16,6 +16,7 @@ from goes_service.products.base import BaseProduct
 from goes_service.products.common.output_paths import latest_filename, product_directory
 from goes_service.products.common.boundaries import apply_boundaries, apply_raster_colorbar
 from goes_service.products.common.header import add_product_header
+from goes_service.products.common.labels import apply_native_labels
 from goes_service.products.common.remap import (
     read_projection,
     remap_brightness_temperature,
@@ -205,12 +206,14 @@ class SingleChannelProduct(BaseProduct):
         source = files[channel]
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, source)
+        layer = config.get("_label_layer")
+        output_id = f"{product_id}__{layer}" if layer else product_id
         output_dir = product_directory(
-            self.output_root, domain_id, source_id, product_id,
+            self.output_root, domain_id, source_id, output_id,
             str(config.get("_output_layout", "standard")),
         )
-        output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
-        latest = output_dir / latest_filename(source_id, product_id)
+        output = output_dir / archived_filename(source_id, output_id, scan.observed_at, scan.scan_id)
+        latest = output_dir / latest_filename(source_id, output_id)
         write_latest = config.get("_write_latest", True)
         outputs = (output, latest) if write_latest else (output,)
 
@@ -244,6 +247,8 @@ class SingleChannelProduct(BaseProduct):
 
         if domain is not None:
             image = apply_boundaries(image, domain, self.project_root, config, include_colorbar=False)
+        elif config.get("_labels_file"):
+            image = apply_native_labels(image, read_projection(source), Path(config["_labels_file"]))
         title = f"BANDA C{channel:02d}"
         if str(config.get("variant", "")).strip().lower() == "alternative":
             title += " ALT"

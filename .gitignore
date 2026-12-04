@@ -50,3 +50,6 @@ secrets/
 build/
 dist/
 /config/settings.site.yaml
+
+# Archivos de puntos descargados desde AppSheet
+/utils/labels/
