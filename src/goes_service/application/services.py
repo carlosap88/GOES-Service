@@ -282,7 +282,7 @@ class ProcessingService:
 
     def publish_current_media(self) -> dict[str, int]:
         if self.media_factory is None or self.publisher is None:
-            raise ValueError("Habilite los publicadores filesystem y dropbox.")
+            raise ValueError("Habilite el publicador filesystem.")
         media = self.media_factory()
         if not self.publisher.flat_latest:
             return media.publish()
@@ -340,7 +340,7 @@ class ProcessingService:
             except Exception:
                 log.exception("Dropbox no pudo iniciarse. El procesamiento local continúa.")
         else:
-            log.info("Dropbox GOES | desactivado en la configuración de este ciclo")
+            log.info("Publicación local y animaciones desactivadas en este ciclo")
         attempted_media: set[Path] = set()
         labels_cache: dict[str, Path] = {}
         run_names = [execution["run_name"] for execution in executions]
