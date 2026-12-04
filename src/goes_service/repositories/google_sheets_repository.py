@@ -290,12 +290,12 @@ class GoogleSheetsRepository:
         if not -180 <= domain["left"] < domain["right"] <= 180:
             raise GoogleSheetsRepositoryError("Los límites LEFT y RIGHT son inválidos.")
 
-        try:
-            resolution = cls._optional_float(row.get("RESOLUCION"))
-        except GoogleSheetsRepositoryError as exc:
-            raise GoogleSheetsRepositoryError(f"RESOLUCION: {exc}") from exc
-        if resolution is not None and (not math.isfinite(resolution) or resolution <= 0):
-            raise GoogleSheetsRepositoryError("RESOLUCION debe ser un número positivo.")
+        # Use the angular extent of the geographic grid to bound its longest axis.
+        span_degrees = max(domain["top"] - domain["bottom"], domain["right"] - domain["left"])
+        km_per_degree = 111.32
+        target_pixels = 1600
+        step_km = 0.5
+        resolution = math.ceil(span_degrees * km_per_degree / (target_pixels * step_km)) * step_km
         return dict(domain, resolution=resolution)
 
     @staticmethod
@@ -331,15 +331,6 @@ class GoogleSheetsRepository:
             raise GoogleSheetsRepositoryError(
                 f"Valor decimal inválido: {value!r}"
             ) from exc
-
-    @classmethod
-    def _optional_float(cls, value: Any) -> float | None:
-        text = cls._text(value)
-
-        if not text or text.upper() == "NATIVA":
-            return None
-
-        return cls._as_float(text)
 
     @classmethod
     def _optional_int(cls, value: Any) -> int | None:
