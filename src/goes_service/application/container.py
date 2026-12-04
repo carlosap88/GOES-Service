@@ -202,7 +202,7 @@ def build_container(settings: Settings) -> Container:
         output_layout=output_layout,
         media_factory=(
             lambda: _build_media_publisher(settings)
-        ) if settings.section("publishers").get("dropbox", {}).get("enabled") is True else None,
+        ) if publisher is not None else None,
         max_image_age_minutes=int(settings.section("monitoring").get("max_image_age_minutes", 25)),
     )
 
