@@ -6,7 +6,7 @@ from pathlib import Path
 from goes_service.core.image_names import image_prefix
 
 _DOMAINS = {
-    "PERU": "Peru",
+    "PERU": "PERU",
     "SUDAMERICA": "Sudamerica",
     "LIMA": "Lima",
     "FULLDISK": "FullDisk",
@@ -32,7 +32,7 @@ def product_directory(
     folder = f"B{channel[1]}" if channel else _PRODUCTS.get(product, product)
     if product.startswith("GOES_BANDS_C"):
         folder = "Bands_" + product.rsplit("_", 1)[1]
-    return root / satellite / _DOMAINS.get(domain, domain) / f"{folder}{separator}{layer}"
+    return root / satellite / _DOMAINS.get(domain, domain) / (folder if channel else f"{folder}{separator}{layer}")
 
 
 def publication_relative_path(relative: Path) -> Path:
@@ -46,6 +46,14 @@ def publication_relative_path(relative: Path) -> Path:
     )
     if re.fullmatch(r"Bands_C\d{2}", product):
         product_id = f"GOES_{product.upper()}"
+    if channel and not separator and rest:
+        prefix = image_prefix(satellite, product_id)
+        match = re.fullmatch(
+            rf"{re.escape(prefix)}__(.+)_(?:latest|\d{{8}}T\d{{4,6}}Z)\.png",
+            rest[-1],
+        )
+        if match:
+            separator, layer = "__", match[1]
     return Path(domain.upper(), satellite, f"{product_id}{separator}{layer}", *rest)
 
 
@@ -70,11 +78,17 @@ def latest_images_by_series(root: Path) -> list[Path]:
         if not path.is_file():
             continue
         satellite, product = path.parent.parent.name, path.parent.name
+        series = path.parent
+        if re.fullmatch(r"B\d{2}(?:_ALT)?", product):
+            _, satellite, product, _ = publication_relative_path(
+                path.relative_to(root)
+            ).parts
+            series = path.parent / product
         names = (*legacy_latest_filenames(satellite, product), latest_filename(satellite, product))
         if path.name in names:
             priority = names.index(path.name)
-            if path.parent not in aliases or aliases[path.parent][0] < priority:
-                aliases[path.parent] = (priority, path)
+            if series not in aliases or aliases[series][0] < priority:
+                aliases[series] = (priority, path)
     return sorted(path for _, path in aliases.values())
 
 
