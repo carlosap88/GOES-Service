@@ -416,3 +416,18 @@ def test_per_request_animation_settings_keep_latest_png(tmp_path):
         animation_frames={("PERU", "GOES_CH13"): 3},
     )
     assert report["unchanged"] == 1 and report["errors"] == 0
+
+
+def test_dropbox_prepares_domain_and_animation_folders_without_files():
+    api = FakeDropbox()
+    publisher = dropbox.DropboxPublisher(api, "/Dirma_Products/GOES Service")
+    publisher.ensure_structure({"VRAEM", "ANTARTIDA"})
+    publisher.ensure_structure({"VRAEM", "ANTARTIDA"})
+    assert api.directories == [
+        "/Dirma_Products",
+        "/Dirma_Products/GOES",
+        "/Dirma_Products/GOES/ANIMACIONES",
+        "/Dirma_Products/GOES/ANTARTIDA",
+        "/Dirma_Products/GOES/VRAEM",
+    ]
+    assert api.writes == []
