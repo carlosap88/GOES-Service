@@ -7,6 +7,7 @@ from typing import Iterable
 
 from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
 from goes_service.core.config import Settings
+from goes_service.products.common.output_paths import is_latest_image, latest_images_by_series
 
 from .animation import Animator
 
@@ -17,8 +18,8 @@ def publish_media(
     source: Path, cache: Path, publisher: DropboxPublisher, animator: Animator,
     *, images: Iterable[Path] | None = None,
 ) -> dict[str, int]:
-    candidates = source.glob("*/*/*/latest.png") if images is None else images
-    series = sorted({path for path in candidates if path.name == "latest.png" and path.is_file()})
+    candidates = latest_images_by_series(source) if images is None else images
+    series = sorted({path for path in candidates if is_latest_image(path) and path.is_file()})
     report = {"series": len(series), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
     try:
         publisher.ensure_root()
@@ -72,14 +73,14 @@ class MediaPublication:
     def reconcile(self, active: set[tuple[str, str]], attempted: set[Path]) -> None:
         """Retry active series directly from the published local mirror."""
         pending = [
-            image for image in self.source.glob("*/*/*/latest.png")
+            image for image in latest_images_by_series(self.source)
             if (image.parent.parent.parent.name.upper(), image.parent.name.upper()) in active
             and image not in attempted and image.is_file()
         ]
         if pending:
             self.publish(pending)
         elif not attempted:
-            log.warning("Dropbox GOES | no hay latest.png de solicitudes activas en %s", self.source)
+            log.warning("Dropbox GOES | no hay PNG vigentes de solicitudes activas en %s", self.source)
 
 
 def build_media_publisher(settings: Settings) -> MediaPublication:

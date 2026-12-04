@@ -6,7 +6,9 @@ from tempfile import NamedTemporaryFile
 from typing import Iterable
 
 from goes_service.core.atomic import update_latest_image
-from goes_service.products.common.output_paths import publication_relative_path
+from goes_service.products.common.output_paths import (
+    is_latest_image, latest_filename, publication_relative_path,
+)
 
 
 class FilesystemPublisher:
@@ -26,10 +28,14 @@ class FilesystemPublisher:
             return self.destination / source.name
         source = source.resolve()
         if self.legacy_source_root and source.is_relative_to(self.legacy_source_root):
-            return self.destination / source.relative_to(self.legacy_source_root)
-        relative = source.relative_to(self.source_root)
-        if self.source_layout == "dirma":
-            relative = publication_relative_path(relative)
+            relative = source.relative_to(self.legacy_source_root)
+        else:
+            relative = source.relative_to(self.source_root)
+            if self.source_layout == "dirma":
+                relative = publication_relative_path(relative)
+        if len(relative.parts) == 4 and is_latest_image(relative):
+            _, satellite, product, _ = relative.parts
+            relative = relative.with_name(latest_filename(satellite, product))
         return self.destination / relative
 
     def needs_repair(self, paths: Iterable[Path]) -> bool:
@@ -41,14 +47,14 @@ class FilesystemPublisher:
             target = self.destination_for(source)
             if not target.is_file() or target.stat().st_size == 0:
                 return True
-            if source.name != "latest.png" and source.stat().st_size != target.stat().st_size:
+            if not is_latest_image(source) and source.stat().st_size != target.stat().st_size:
                 return True
         return False
 
     def publish(self, paths: Iterable[Path], *, dry_run=False) -> list[Path]:
         sources = [path for path in paths if path.suffix.lower() == ".png"]
-        aliases = {path.parent for path in sources if path.name == "latest.png"}
-        archives = [path for path in sources if path.name != "latest.png"]
+        aliases = {path.parent: path for path in sources if is_latest_image(path)}
+        archives = [path for path in sources if not is_latest_image(path)]
         published = []
         for source in archives:
             target = self.destination_for(source)
@@ -65,7 +71,7 @@ class FilesystemPublisher:
                     temporary.unlink(missing_ok=True)
             published.append(target)
             if source.parent in aliases:
-                latest = target.with_name("latest.png")
+                latest = self.destination_for(aliases[source.parent])
                 if not dry_run:
                     update_latest_image(target, latest)
                 published.append(latest)

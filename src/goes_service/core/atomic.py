@@ -14,7 +14,7 @@ def atomic_write_text(path: Path, content: str) -> None:
 
 
 def update_latest_image(source: Path, destination: Path) -> None:
-    """Copy the newest archived observation to latest.png without rolling it back."""
+    """Copy the newest archived observation to the latest alias without rolling it back."""
     from shutil import copyfile
     import re
 

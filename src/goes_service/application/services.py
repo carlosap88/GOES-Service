@@ -9,6 +9,7 @@ from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.monitoring.freshness import image_freshness, log_freshness
+from goes_service.products.common.output_paths import is_latest_image
 from goes_service.products.registry import ProductRegistry
 from goes_service.products.single_channel.catalog import (
     get_channel_definition,
@@ -246,7 +247,7 @@ class ProcessingService:
             return
         try:
             images = {
-                self.publisher.destination_for(path) for path in paths if path.name == "latest.png"
+                self.publisher.destination_for(path) for path in paths if is_latest_image(path)
             }
             images = {image for image in images if image.is_file()}
             if retry:

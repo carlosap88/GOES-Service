@@ -8,6 +8,7 @@ import sqlite3
 import sys
 
 from goes_service.core.config import Settings
+from goes_service.products.common.output_paths import latest_images_by_series
 
 
 @dataclass(frozen=True)
@@ -162,7 +163,7 @@ def _check_dropbox(settings: Settings) -> list[Check]:
         dropbox.get("credentials_file", "secrets/dropbox.credentials.json")
     )
     ffmpeg = str(settings.section("animation").get("ffmpeg", "ffmpeg"))
-    image_count = sum(path.is_file() for path in mirror.glob("*/*/*/latest.png"))
+    image_count = len(latest_images_by_series(mirror))
     checks.extend([
         Check("dropbox:local", local.get("enabled") is True, f"{mirror} · {image_count} PNG vigentes"),
         Check("dropbox:credentials", credentials.is_file(), str(credentials)),

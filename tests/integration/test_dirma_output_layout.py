@@ -6,7 +6,7 @@ from PIL import Image
 from goes_service.adapters.publishers.filesystem import FilesystemPublisher
 from goes_service.domain.models import Scan
 from goes_service.products.abi_bands.product import SingleChannelProduct
-from goes_service.products.common.output_paths import product_directory
+from goes_service.products.common.output_paths import latest_filename, product_directory
 
 
 @pytest.mark.parametrize(
@@ -32,9 +32,10 @@ def test_dirma_output_maps_back_to_stable_publication_tree(tmp_path, product, fo
     Image.new("RGB", (8, 8)).save(archive)
     latest = directory / "latest.png"
     expected = tmp_path / "published" / "PERU" / "GOES19" / product
-    assert publisher.publish((archive, latest)) == [expected / archive.name, expected / "latest.png"]
-    assert (expected / "latest.png").read_bytes() == archive.read_bytes()
-    assert publisher.destination_for(legacy / "PERU" / "GOES19" / product / "latest.png") == expected / "latest.png"
+    named = expected / latest_filename("GOES19", product)
+    assert publisher.publish((archive, latest)) == [expected / archive.name, named]
+    assert named.read_bytes() == archive.read_bytes()
+    assert publisher.destination_for(legacy / "PERU" / "GOES19" / product / "latest.png") == named
 
 
 def test_channel_1_targets_peru_band_directory(tmp_path):
@@ -47,4 +48,4 @@ def test_channel_1_targets_peru_band_directory(tmp_path):
             "channel": 1,
         }, dry_run=True,
     )
-    assert result.outputs[1] == tmp_path / "GOES" / "G19" / "Peru" / "B01" / "latest.png"
+    assert result.outputs[1] == tmp_path / "GOES" / "G19" / "Peru" / "B01" / "GOES19_CH01_latest.png"

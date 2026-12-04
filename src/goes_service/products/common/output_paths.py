@@ -39,3 +39,25 @@ def publication_relative_path(relative: Path) -> Path:
         (key for key, folder in _PRODUCTS.items() if folder == product), product
     )
     return Path(domain.upper(), satellite, product_id, *rest)
+
+
+def latest_filename(satellite: str, product: str) -> str:
+    satellite = re.sub(r"^(?:G|GOES[-_]?)(\d{2})$", r"GOES\1", satellite.upper())
+    return f"{satellite}_{product.upper().removeprefix('GOES_')}_latest.png"
+
+
+def is_latest_image(path: Path) -> bool:
+    return path.name == "latest.png" or path.name.endswith("_latest.png")
+
+
+def latest_images_by_series(root: Path) -> list[Path]:
+    aliases = {}
+    for path in sorted(root.glob("*/*/*/*latest.png")):
+        if not is_latest_image(path) or not path.is_file():
+            continue
+        canonical = latest_filename(path.parent.parent.name, path.parent.name)
+        if path.name == canonical:
+            aliases[path.parent] = path
+        elif path.name == "latest.png":
+            aliases.setdefault(path.parent, path)
+    return sorted(aliases.values())

@@ -10,6 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from goes_service import __version__
+from goes_service.products.common.output_paths import is_latest_image
 from goes_service.domain.models import RunStatus
 
 console = Console()
@@ -64,7 +65,7 @@ def print_processing_summary(results: Iterable, elapsed: float) -> int:
         duration = float(result.duration_seconds or 0.0)
         detail = str(result.message or "")
         outputs = [Path(output) for output in result.outputs]
-        generated = [str(path) for path in outputs if path.name != "latest.png"]
+        generated = [str(path) for path in outputs if not is_latest_image(path)]
         if generated:
             detail = f"{detail}\n[dim]Salida: {generated[0]}[/dim]" if detail else f"[dim]Salida: {generated[0]}[/dim]"
 

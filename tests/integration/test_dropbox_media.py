@@ -54,7 +54,7 @@ def test_dropbox_only_replaces_fixed_paths(tmp_path):
     video.write_bytes(b"video")
     assert publisher.publish(video, series)
     assert api.data == {
-        "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/latest.png": b"new",
+        "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/GOES19_TRUECOLOR_latest.png": b"new",
         "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
     }
     assert len(api.writes) == 3
@@ -237,4 +237,43 @@ def test_reconcile_uploads_only_active_series_missing_from_cycle(tmp_path):
 
     service = MediaPublication(local, tmp_path / "cache", publisher, Animator("ffmpeg", None, 10, 4, 1280))
     service.reconcile({("PERU", "GOES_CH01"), ("LIMA", "GOES_CH01")}, {found["LIMA"]})
-    assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_CH01/latest.png"]
+    assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_CH01/GOES19_CH01_latest.png"]
+
+
+def test_dropbox_retires_legacy_image_only_after_verified_named_upload(tmp_path):
+    class MigratingDropbox(FakeDropbox):
+        def files_get_metadata(self, path):
+            metadata = super().files_get_metadata(path)
+            if path.endswith("/latest.png"):
+                return files.FileMetadata(
+                    name="latest.png", rev="abcdef123456", content_hash=metadata.content_hash,
+                )
+            return metadata
+
+        def files_delete_v2(self, path, parent_rev):
+            assert parent_rev == "abcdef123456"
+            assert self.data[named] == b"current"
+            del self.data[path]
+
+    base = "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR"
+    old = f"{base}/latest.png"
+    named = f"{base}/GOES19_TRUECOLOR_latest.png"
+    video = f"{base}/animation.mp4"
+    api = MigratingDropbox()
+    api.data.update({old: b"previous", video: b"animation"})
+    source = tmp_path / "GOES19_TRUECOLOR_latest.png"
+    source.write_bytes(b"current")
+    publisher = dropbox.DropboxPublisher(api)
+    assert publisher.publish(source, PurePosixPath("PERU/GOES19/GOES_TRUECOLOR"))
+    assert api.data == {named: b"current", video: b"animation"}
+
+
+def test_only_one_local_latest_per_series_during_migration(tmp_path):
+    from goes_service.products.common.output_paths import latest_images_by_series
+
+    directory = tmp_path / "PERU" / "GOES19" / "GOES_TRUECOLOR"
+    directory.mkdir(parents=True)
+    (directory / "latest.png").touch()
+    new = directory / "GOES19_TRUECOLOR_latest.png"
+    new.touch()
+    assert latest_images_by_series(tmp_path) == [new]

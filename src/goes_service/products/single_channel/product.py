@@ -12,7 +12,7 @@ from goes_service.core.atomic import update_latest_image
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
-from goes_service.products.common.output_paths import product_directory
+from goes_service.products.common.output_paths import latest_filename, product_directory
 from goes_service.products.common.boundaries import apply_boundaries, apply_raster_colorbar
 from goes_service.products.common.header import add_product_header
 from goes_service.products.common.remap import (
@@ -216,7 +216,7 @@ class SingleChannelProduct(BaseProduct):
             str(config.get("_output_layout", "standard")),
         )
         output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
-        latest = output_dir / "latest.png"
+        latest = output_dir / latest_filename(source_id, product_id)
         outputs = (output, latest)
 
         if dry_run:
@@ -260,7 +260,7 @@ class SingleChannelProduct(BaseProduct):
             outputs,
             (
                 f"{product_id}: C{channel:02d} generado con {physical_quantity} "
-                f"en {domain_id}/{source_id}/{product_id}; latest.png actualizado"
+                f"en {domain_id}/{source_id}/{product_id}; {latest.name} actualizado"
             ),
             time.monotonic() - started,
         )

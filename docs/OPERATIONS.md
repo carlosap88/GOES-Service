@@ -25,7 +25,7 @@ Con `publishers.filesystem.enabled` activo, los PNG se copian a
 `publishers.filesystem.destination` conservando su estructura de carpetas. La
 copia se escribe en un archivo temporal y reemplaza el destino al terminar. Si
 falla se registra el producto como fallido y puede reintentarse en otro ciclo.
-Al recuperar un escaneo antiguo, el alias `latest.png` de cada serie fechada
+Al recuperar un escaneo antiguo, el archivo vigente `*_latest.png` de cada serie fechada
 sigue apuntando a su observación más reciente. Cada ciclo restaura las
 publicaciones que falten a partir de los últimos PNG locales registrados en
 SQLite. Para hacerlo sin consultar NOAA ni recalcular imágenes, ejecute
@@ -47,9 +47,9 @@ antes y después de la recuperación.
 ## Dropbox y animaciones
 
 El ciclo principal de GOES-Service publica en Dropbox al completar cada
-producto con `latest.png`. Envía la imagen primero y luego renderiza y publica
+producto con una imagen vigente. Envía la imagen primero y luego renderiza y publica
 el MP4 con las últimas 10 escenas de esa serie, ordenadas por hora de
-observación. Dropbox conserva las rutas fijas `latest.png` y `animation.mp4`
+observación. Dropbox conserva las rutas fijas `<satélite>_<producto>_latest.png` y `animation.mp4`
 por dominio, satélite y producto, con reemplazo y sin renombrado automático.
 Los PNG fechados y los NetCDF se conservan en DIRMA según su configuración.
 Si falla Dropbox o FFmpeg, el producto local conserva su estado y el
@@ -185,3 +185,11 @@ está activado el publicador y muestran la ruta y el número de PNG vigentes del
 espejo local. El registro `Dropbox GOES` distingue publicaciones nuevas,
 archivos que ya estaban sincronizados y errores. Cada ciclo recupera también
 las series activas presentes en el espejo aunque no haya escaneos nuevos.
+
+
+La imagen vigente se guarda con un nombre descriptivo. Por ejemplo, True
+Color usa `GOES19_TRUECOLOR_latest.png` y la banda 1 usa
+`GOES19_CH01_latest.png`. Por compatibilidad se puede recuperar una salida
+local que aún se llame `latest.png`. En Dropbox se retira el antiguo archivo
+`latest.png` de la serie únicamente después de verificar su reemplazo con
+nombre descriptivo. Las animaciones y los PNG históricos conservan sus nombres.

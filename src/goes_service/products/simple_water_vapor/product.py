@@ -12,7 +12,7 @@ from goes_service.core.atomic import update_latest_image
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
-from goes_service.products.common.output_paths import product_directory
+from goes_service.products.common.output_paths import latest_filename, product_directory
 from goes_service.products.common.boundaries import apply_boundaries
 from goes_service.products.common.header import add_product_header
 from goes_service.products.common.overlays import apply_image_overlay
@@ -200,7 +200,7 @@ class SimpleWaterVaporProduct(BaseProduct):
             str(config.get("_output_layout", "standard")),
         )
         output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
-        latest = output_dir / "latest.png"
+        latest = output_dir / latest_filename(source_id, product_id)
         outputs = (output, latest)
 
         if dry_run:
@@ -248,7 +248,7 @@ class SimpleWaterVaporProduct(BaseProduct):
             outputs,
             (
                 f"{product_id}: Simple Water Vapor RGB generado con B13/B08/B10; "
-                "leyenda aplicada; latest.png actualizado"
+                "leyenda aplicada; {latest.name} actualizado"
             ),
             time.monotonic() - started,
         )

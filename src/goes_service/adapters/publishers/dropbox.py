@@ -9,6 +9,8 @@ from typing import BinaryIO
 
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
+from goes_service.products.common.output_paths import latest_filename
+
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
 GOES_DROPBOX_ROOT = "/Dirma_Products/GOES Service"
@@ -76,6 +78,7 @@ class DropboxPublisher:
         # Treat the original default as a migration alias, never as a second destination.
         self.root = allowed
         self._directories: set[str] = set()
+        self._migrated: set[str] = set()
 
     @classmethod
     def from_credentials(cls, credentials_file: Path, root: str):
@@ -119,28 +122,45 @@ class DropboxPublisher:
             offset += len(block)
             block = following
 
+    def _metadata(self, key: str):
+        try:
+            return self.client.files_get_metadata(key)
+        except exceptions.ApiError as exc:
+            if not exc.error.is_path() or not exc.error.get_path().is_not_found():
+                raise
+            return None
+
+    def _retire_legacy_image(self, named: PurePosixPath) -> None:
+        legacy = named.with_name("latest.png").as_posix()
+        if legacy in self._migrated:
+            return
+        existing = self._metadata(legacy)
+        if isinstance(existing, files.FileMetadata):
+            self.client.files_delete_v2(legacy, parent_rev=existing.rev)
+        self._migrated.add(legacy)
+
     def publish(self, source: Path, series: PurePosixPath) -> bool:
-        if source.name not in {"latest.png", "animation.mp4"}:
-            raise ValueError("Dropbox solo admite latest.png y animation.mp4 en la publicación GOES.")
         if series.is_absolute() or len(series.parts) != 3 or ".." in series.parts:
             raise ValueError("La serie debe identificar dominio, satélite y producto.")
-        remote = self.root / series / source.name
+        _, satellite, product = series.parts
+        named_image = latest_filename(satellite, product)
+        if source.name not in {"latest.png", named_image, "animation.mp4"}:
+            raise ValueError("Dropbox solo admite la imagen vigente de la serie y animation.mp4.")
+        is_image = source.name != "animation.mp4"
+        remote = self.root / series / (named_image if is_image else source.name)
         key = remote.as_posix()
 
         with source.open("rb") as stream:
             if os.fstat(stream.fileno()).st_size == 0:
                 raise ValueError(f"Archivo de publicación vacío: {source.name}")
             checksum = _content_hash(stream)
-            try:
-                metadata = self.client.files_get_metadata(key)
-            except exceptions.ApiError as exc:
-                if not exc.error.is_path() or not exc.error.get_path().is_not_found():
-                    raise
-            else:
-                if getattr(metadata, "content_hash", None) == checksum:
-                    return False
-            self._ensure_directory(remote.parent)
-            uploaded = self._upload(stream, key, checksum)
-            if uploaded.content_hash != checksum:
-                raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
-        return True
+            metadata = self._metadata(key)
+            changed = getattr(metadata, "content_hash", None) != checksum
+            if changed:
+                self._ensure_directory(remote.parent)
+                uploaded = self._upload(stream, key, checksum)
+                if uploaded.content_hash != checksum:
+                    raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
+        if is_image:
+            self._retire_legacy_image(remote)
+        return changed
