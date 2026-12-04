@@ -384,3 +384,35 @@ def test_local_animation_with_dropbox_disabled_or_unavailable(tmp_path, dropbox_
     )
     assert report["errors"] == (2 if dropbox_enabled else 0) and report["animations"] == 0
     assert (cache.joinpath(*relative.parts) / "animation.mp4").stat().st_size > 0
+
+
+def test_per_request_animation_settings_keep_latest_png(tmp_path):
+    from goes_service.repositories.google_sheets_repository import GoogleSheetsRepository
+
+    domain = {"DOMINIO_ID": "PERU", "PROYECCION": "ABI"}
+    build = GoogleSheetsRepository._build_request
+    assert build(request={}, domain=domain, product={})["animation_frames"] == 10
+    assert build(request={"GENERAR_ANIMACION": "FALSE"}, domain=domain, product={})["animation_frames"] == 0
+    assert build(request={"GENERAR_ANIMACION": "TRUE", "CANTIDAD_IMAGENES": 3}, domain=domain, product={})["animation_frames"] == 3
+    source = tmp_path / "published"
+    folder = source / "PERU" / "GOES19" / "GOES_CH13"
+    folder.mkdir(parents=True)
+    (folder / "G19_CH13_latest.png").write_bytes(b"recent")
+    api = FakeDropbox()
+
+    class RecordingAnimator:
+        def render(self, source, destination, *, series, max_frames):
+            assert series == "G19_CH13" and max_frames == 3
+            return None
+
+    publisher = dropbox.DropboxPublisher(api)
+    report = publish_media(
+        source, tmp_path / "cache", publisher, None,
+        animation_frames={("PERU", "GOES_CH13"): 0},
+    )
+    assert report["images"] == 1 and report["errors"] == 0
+    report = publish_media(
+        source, tmp_path / "cache", publisher, RecordingAnimator(),
+        animation_frames={("PERU", "GOES_CH13"): 3},
+    )
+    assert report["unchanged"] == 1 and report["errors"] == 0
