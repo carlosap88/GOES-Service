@@ -55,7 +55,7 @@ def test_dropbox_only_replaces_fixed_paths(tmp_path):
     assert publisher.publish(video, series)
     assert api.data == {
         "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/G19_TRUECOLOR_latest.png": b"new",
-        "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
+        "/Dirma_Products/GOES Service/animacion/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
     }
     assert len(api.writes) == 3
     assert api.directories[:2] == ["/Dirma_Products", "/Dirma_Products/GOES Service"]
@@ -103,7 +103,7 @@ def test_images_publish_even_if_ffmpeg_fails(tmp_path):
         (path / "latest.png").write_bytes(b"new")
 
     class FailingAnimator:
-        def render(self, source, destination):
+        def render(self, source, destination, *, series):
             assert len(api.data) == 2
             raise OSError("FFmpeg problem")
 
@@ -302,3 +302,20 @@ def test_dropbox_keeps_its_series_name_when_local_image_contains_domain(tmp_path
     image.write_bytes(b"current")
     assert publisher.publish(image, PurePosixPath("PERU/GOES19/GOES_TRUECOLOR"))
     assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/G19_TRUECOLOR_latest.png"]
+
+
+def test_animation_starts_with_one_frame_and_excludes_other_requests(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg unavailable")
+    source = tmp_path / "archive"
+    source.mkdir()
+    frame = source / "G19_CH13__SOL-1_20261204T0010Z.png"
+    Image.new("RGB", (32, 32), "blue").save(frame)
+    Image.new("RGB", (32, 32), "red").save(
+        source / "G19_CH13__SOL-2_20261204T0020Z.png"
+    )
+    animator = Animator(ffmpeg, None, 10, 4, 1280)
+    assert animator._frames(source, "G19_CH13__SOL-1") == [frame]
+    video = animator.render(source, tmp_path / "cache", series="G19_CH13__SOL-1")
+    assert video is not None and video.stat().st_size > 0
