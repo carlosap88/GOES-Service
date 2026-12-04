@@ -10,13 +10,14 @@ from typing import BinaryIO
 
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
+from goes_service.core.image_names import image_prefix
 from goes_service.products.common.output_paths import flat_latest_filename, latest_filename, legacy_latest_filenames
 
 log = logging.getLogger(__name__)
 
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
-GOES_DROPBOX_ROOT = "/Dirma_Products/GOES Service"
+GOES_DROPBOX_ROOT = "/Dirma_Products/GOES"
 
 
 def _content_hash(stream: BinaryIO) -> str:
@@ -76,12 +77,12 @@ class DropboxPublisher:
         self.client = client
         configured = PurePosixPath(root)
         allowed = PurePosixPath(GOES_DROPBOX_ROOT)
-        if configured not in {allowed, PurePosixPath("/GOES-Service")}:
+        legacy_roots = {PurePosixPath("/GOES-Service"), PurePosixPath("/Dirma_Products/GOES Service")}
+        if configured != allowed and configured not in legacy_roots:
             raise ValueError(f"La publicación solo admite la carpeta Dropbox {GOES_DROPBOX_ROOT}.")
-        # Treat the original default as a migration alias, never as a second destination.
+        # Accept legacy configuration values while publishing to the current root.
         self.root = allowed
         self._directories: set[str] = set()
-        self._migrated: set[str] = set()
 
     @classmethod
     def from_credentials(cls, credentials_file: Path, root: str):
@@ -133,16 +134,6 @@ class DropboxPublisher:
                 raise
             return None
 
-    def _retire_legacy_images(self, named: PurePosixPath, satellite: str, product: str) -> None:
-        for old_name in legacy_latest_filenames(satellite, product):
-            legacy = named.with_name(old_name).as_posix()
-            if legacy == named.as_posix() or legacy in self._migrated:
-                continue
-            existing = self._metadata(legacy)
-            if isinstance(existing, files.FileMetadata):
-                self.client.files_delete_v2(legacy, parent_rev=existing.rev)
-            self._migrated.add(legacy)
-
     def publish(self, source: Path, series: PurePosixPath) -> bool:
         if series.is_absolute() or len(series.parts) != 3 or ".." in series.parts:
             raise ValueError("La serie debe identificar dominio, satélite y producto.")
@@ -152,10 +143,12 @@ class DropboxPublisher:
         if source.name not in {*legacy_latest_filenames(satellite, product), named_image, local_name, "animation.mp4"}:
             raise ValueError("Dropbox solo admite la imagen vigente de la serie y animation.mp4.")
         is_image = source.name != "animation.mp4"
+        base_product = product.partition("__")[0]
+        prefix = image_prefix(satellite, base_product)
         if is_image:
-            remote = self.root / series / named_image
+            remote = self.root / domain / f"{prefix}_latest.png"
         else:
-            remote = self.root / "animacion" / series / source.name
+            remote = self.root / "ANIMACIONES" / f"{prefix}_{domain}.mp4"
         key = remote.as_posix()
 
         with source.open("rb") as stream:
@@ -169,7 +162,5 @@ class DropboxPublisher:
                 uploaded = self._upload(stream, key, checksum)
                 if uploaded.content_hash != checksum:
                     raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
-        if is_image:
-            self._retire_legacy_images(remote, satellite, product)
         log.info("Dropbox GOES | %s | %s", "subido" if changed else "verificado sin cambios", key)
         return changed
