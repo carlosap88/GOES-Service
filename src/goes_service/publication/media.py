@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Iterable
 
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 def publish_media(
     source: Path, cache: Path, publisher: DropboxPublisher | None, animator: Animator,
-    *, images: Iterable[Path] | None = None,
+    *, images: Iterable[Path] | None = None, animation_frames=None,
 ) -> dict[str, int]:
     candidates = latest_images_by_series(source) if images is None else images
     series = sorted({path for path in candidates if is_latest_image(path) and path.is_file()})
@@ -29,10 +29,10 @@ def publish_media(
         (image, PurePosixPath(*image.parent.relative_to(source).parts), image.parent)
         for image in series
     ]
-    return _publish_series(items, cache, publisher, animator)
+    return _publish_series(items, cache, publisher, animator, animation_frames)
 
 
-def _publish_series(items, cache: Path, publisher: DropboxPublisher | None, animator: Animator) -> dict[str, int]:
+def _publish_series(items, cache: Path, publisher: DropboxPublisher | None, animator: Animator, animation_frames=None) -> dict[str, int]:
     report = {"series": len(items), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
     if not items and publisher is not None:
         try:
@@ -53,9 +53,16 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher | None, anim
 
     for _, relative, history in items:
         try:
-            _, satellite, product = relative.parts
+            domain, satellite, product = relative.parts
+            frame_options = {}
+            if animation_frames is not None:
+                family = re.sub(r"^GOES_BANDS_C\d{2}(?=__|$)", "GOES_BANDS", product)
+                count = animation_frames.get((domain, family), 10)
+                if count == 0:
+                    continue
+                frame_options["max_frames"] = count
             video = animator.render(
-                history, cache.joinpath(*relative.parts), series=image_prefix(satellite, product),
+                history, cache.joinpath(*relative.parts), series=image_prefix(satellite, product), **frame_options,
             )
         except Exception:
             report["errors"] += 1
@@ -84,14 +91,15 @@ class MediaPublication:
     cache: Path
     publisher: DropboxPublisher | None
     animator: Animator
+    animation_frames: dict[tuple[str, str], int] | None = field(default=None)
 
     def publish(self, images: Iterable[Path] | None = None) -> dict[str, int]:
-        report = publish_media(self.source, self.cache, self.publisher, self.animator, images=images)
+        report = publish_media(self.source, self.cache, self.publisher, self.animator, images=images, animation_frames=self.animation_frames)
         return self._log_report(report)
 
     def publish_flat(self, publications: Iterable[LatestPublication]) -> dict[str, int]:
         items = [(item.image, item.series, item.history) for item in publications if item.image.is_file()]
-        return self._log_report(_publish_series(items, self.cache, self.publisher, self.animator))
+        return self._log_report(_publish_series(items, self.cache, self.publisher, self.animator, self.animation_frames))
 
     @staticmethod
     def _log_report(report: dict[str, int]) -> dict[str, int]:
