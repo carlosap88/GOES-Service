@@ -21,12 +21,24 @@ class NetcdfRetentionCleaner:
         self.logger = logger
 
     def clean(self) -> tuple[int, int]:
-        grouped = self._group_netcdf_by_scan()
-        if len(grouped) <= self.config.netcdf_retention_scans:
+        if not self.config.netcdf_retention_enabled:
             return 0, 0
 
+        deleted_files = cleaned_scans = 0
+        base = self.config.input_dir.resolve()
+        for satellite in self.config.satellites:
+            root = base / satellite.code / self.config.product
+            if not root.is_relative_to(base) or root == base or root.resolve() != root or not root.is_dir():
+                continue
+            deleted, cleaned = self._clean_product(root)
+            deleted_files += deleted
+            cleaned_scans += cleaned
+        return deleted_files, cleaned_scans
+
+    def _clean_product(self, root: Path) -> tuple[int, int]:
+        grouped = self._group_netcdf_by_scan(root)
         ordered_scan_ids = sorted(grouped, reverse=True)
-        protected = set(ordered_scan_ids[: self.config.netcdf_retention_scans])
+        protected = set(ordered_scan_ids[:self.config.netcdf_retention_scans])
         deleted_files = 0
         cleaned_scans = 0
 
@@ -53,15 +65,15 @@ class NetcdfRetentionCleaner:
                     scan_deleted,
                 )
 
-        self._remove_empty_directories()
+        if deleted_files:
+            self._remove_empty_directories(root)
         return deleted_files, cleaned_scans
 
-    def _group_netcdf_by_scan(self) -> dict[str, list[Path]]:
+    def _group_netcdf_by_scan(self, root: Path) -> dict[str, list[Path]]:
         grouped: dict[str, list[Path]] = defaultdict(list)
-        if not self.config.input_dir.exists():
-            return grouped
-
-        for path in self.config.input_dir.rglob("*.nc"):
+        for path in root.rglob("*.nc"):
+            if path.is_symlink() or not path.resolve().is_relative_to(root):
+                continue
             scan_id = extract_scan_id(path.name)
             if scan_id is not None:
                 grouped[scan_id].append(path)
@@ -70,9 +82,9 @@ class NetcdfRetentionCleaner:
     def _is_processed(self, scan_id: str) -> bool:
         return (self.config.state_dir / "DONE" / f"{scan_id}.state").is_file()
 
-    def _remove_empty_directories(self) -> None:
+    def _remove_empty_directories(self, root: Path) -> None:
         directories = sorted(
-            (path for path in self.config.input_dir.rglob("*") if path.is_dir()),
+            (path for path in root.rglob("*") if path.is_dir() and not path.is_symlink()),
             key=lambda path: len(path.parts),
             reverse=True,
         )

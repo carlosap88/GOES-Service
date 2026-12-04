@@ -204,6 +204,10 @@ def build_native_download_provider(
         project_root,
     )
 
+    netcdf_enabled = retention.get("netcdf_enabled", True)
+    if not isinstance(netcdf_enabled, bool):
+        raise NativeDownloadConfigurationError("retention.netcdf_enabled debe ser true o false.")
+
     config = DownloadConfig(
         product=str(provider.get("product", "ABI-L1b-RadF")).strip(),
         channels=channels,
@@ -240,6 +244,7 @@ def build_native_download_provider(
                 provider.get("retries", 5),
             )
         ),
+        netcdf_retention_enabled=netcdf_enabled,
         netcdf_retention_scans=int(
             retention.get("netcdf_scans", 8)
         ),

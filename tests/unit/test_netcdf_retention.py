@@ -83,3 +83,42 @@ def test_does_not_delete_unprocessed_scan(tmp_path):
     assert (deleted_files, cleaned_scans) == (0, 0)
     assert pending_path.exists()
     assert newest_path.exists()
+
+
+def test_shared_tree_keeps_other_satellites_and_products(tmp_path):
+    config = _config(tmp_path, keep=1)
+    oldest = "20262000000000"
+    newest = "20262000020000"
+    consumed = _netcdf(config, oldest)
+    _netcdf(config, newest)
+    other_satellite = config.input_dir / "G18" / config.product / consumed.name
+    other_product = config.input_dir / "G19" / "ABI-L2-CMIPF" / consumed.name
+    for path in (other_satellite, other_product):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"shared")
+    _done(config, oldest)
+    assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean() == (1, 1)
+    assert not consumed.exists()
+    assert all(path.read_bytes() == b"shared" for path in (other_satellite, other_product))
+
+
+def test_shared_input_can_disable_retention(tmp_path):
+    from dataclasses import replace
+
+    config = replace(_config(tmp_path, keep=1), netcdf_retention_enabled=False)
+    oldest = "20262000000000"
+    source = _netcdf(config, oldest)
+    _netcdf(config, "20262000020000")
+    _done(config, oldest)
+    assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean() == (0, 0)
+    assert source.exists()
+
+
+def test_download_storage_appends_satellite_product_and_band(tmp_path):
+    from goes_service.download.storage import DownloadStorage
+
+    config = _config(tmp_path)
+    satellite = config.satellites[0]
+    service = DownloadStorage(config, None, logging.getLogger("test"))
+    path = service.get_output_path(satellite, 1, "noaa/file.nc")
+    assert path.relative_to(config.input_dir).as_posix() == "G19/ABI-L1b-RadF/B01/file.nc"

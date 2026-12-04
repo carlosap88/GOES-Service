@@ -37,17 +37,21 @@ class NativeDownloadProvider:
             logger=self.logger,
         ).run()
 
-        deleted_files, cleaned_scans = NetcdfRetentionCleaner(
-            self.config,
-            self.logger,
-        ).clean()
-        self.logger.info(
-            "Retención NetCDF finalizada: conservar=%d, escaneos limpiados=%d, "
-            "archivos eliminados=%d.",
-            self.config.netcdf_retention_scans,
-            cleaned_scans,
-            deleted_files,
-        )
+        if self.config.netcdf_retention_enabled:
+            deleted_files, cleaned_scans = NetcdfRetentionCleaner(
+                self.config,
+                self.logger,
+            ).clean()
+            self.logger.info(
+                "Retención NetCDF finalizada: conservar=%d, escaneos limpiados=%d, "
+                "archivos eliminados=%d.",
+                self.config.netcdf_retention_scans,
+                cleaned_scans,
+                deleted_files,
+            )
+
+        else:
+            self.logger.info("Retención NetCDF desactivada para este almacenamiento.")
 
         if exit_code:
             self.logger.warning(

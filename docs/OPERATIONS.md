@@ -130,3 +130,19 @@ su raíz con `dropbox-list --inventory`. Agregue `--recursive` para incluir
 subcarpetas. La autorización de inventario se guarda en
 `secrets/dropbox-inventory.credentials.json`. El publicador sigue utilizando
 su propia autorización.
+
+## Entrada NetCDF en el disco compartido de DIRMA
+
+En la configuración local que usa el servicio de descarga, establezca
+`paths.input: /data/Input/GOES`. El proveedor NOAA añade automáticamente
+`G19/ABI-L1b-RadF/B01` a `B16` y escribe los archivos allí. Use el directorio
+base, porque el descubridor añade el satélite y el producto de la misma manera.
+Los marcadores READY y la base SQLite continúan en las rutas configuradas.
+
+Si el destino es un archivo compartido con otros sistemas, establezca
+`retention.netcdf_enabled: false` para impedir la limpieza automática de
+NetCDF por GOES-Service. Al habilitarla, el limpiador solo recorre los productos
+y satélites configurados. Verifique el montaje y los permisos de la cuenta
+del servicio antes de iniciar un ciclo. Para conservar los escaneos previos
+del clon, puede copiar el contenido de `data/input/G19/ABI-L1b-RadF/` a
+`/data/Input/GOES/G19/ABI-L1b-RadF/` sin sobrescribir los archivos existentes.

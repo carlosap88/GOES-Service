@@ -32,6 +32,7 @@ class DownloadConfig:
     read_timeout: int = 180
     max_retries: int = 5
     netcdf_retention_scans: int = 8
+    netcdf_retention_enabled: bool = True
 
     @property
     def max_age_minutes(self) -> int:
