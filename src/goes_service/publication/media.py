@@ -130,7 +130,7 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
         raise ValueError("Active el publicador local para usar su histórico de PNG.")
     options = settings.section("animation")
     source = settings.resolve_path(filesystem.get("destination", "./data/published"))
-    cache = settings.path("cache") / "dropbox-media"
+    destination = source / "Animacion"
     publisher = DropboxPublisher.from_credentials(
         settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
         dropbox.get("folder", GOES_DROPBOX_ROOT),
@@ -142,5 +142,5 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
         fps=int(options.get("fps", 4)),
         max_dimension=int(options.get("max_dimension", 1280)),
     )
-    return MediaPublication(source, cache, publisher, animator)
+    return MediaPublication(source, destination, publisher, animator)
 
