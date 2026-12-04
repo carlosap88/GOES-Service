@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from getpass import getpass
 from pathlib import Path, PurePosixPath
@@ -10,6 +11,8 @@ from typing import BinaryIO
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
 from goes_service.products.common.output_paths import flat_latest_filename, latest_filename, legacy_latest_filenames
+
+log = logging.getLogger(__name__)
 
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
@@ -168,4 +171,5 @@ class DropboxPublisher:
                     raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
         if is_image:
             self._retire_legacy_images(remote, satellite, product)
+        log.info("Dropbox GOES | %s | %s", "subido" if changed else "verificado sin cambios", key)
         return changed
