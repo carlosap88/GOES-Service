@@ -12,6 +12,7 @@ from goes_service.core.atomic import update_latest_image
 from goes_service.domain.exceptions import MissingProductInputError
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
+from goes_service.products.common.output_paths import product_directory
 from goes_service.products.common.boundaries import apply_boundaries
 from goes_service.products.common.header import add_product_header
 
@@ -168,7 +169,10 @@ class TrueColorProduct(BaseProduct):
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, files[2])
         timestamp = _timestamp(scan)
-        output_dir = self.output_root / domain_id / source_id / product_id
+        output_dir = product_directory(
+            self.output_root, domain_id, source_id, product_id,
+            str(config.get("_output_layout", "standard")),
+        )
         output = output_dir / f"{source_id}_{product_id}_{timestamp}.png"
         latest = output_dir / "latest.png"
         outputs = (output, latest)

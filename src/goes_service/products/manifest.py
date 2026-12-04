@@ -15,9 +15,9 @@ from .base import BaseProduct
 class ManifestProduct(BaseProduct):
     name = "manifest"
 
-    def __init__(self, output_root: Path):
+    def __init__(self, output_root: Path, project_root: Path | None = None):
         self.output_root = Path(output_root)
-        self.project_root = self.output_root.parent.parent
+        self.project_root = project_root if project_root is not None else self.output_root.parent.parent
 
     def process(
         self,

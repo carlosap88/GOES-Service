@@ -154,3 +154,17 @@ retención por número de escaneos, calcula la edad con el inicio de observació
 UTC del NetCDF y exige el marcador READY correspondiente al satélite y
 producto. Los archivos sin marcador coincidente quedan fuera de la limpieza
 para proteger datos de otros procesos que usen el mismo disco.
+
+## Productos PNG en el disco de DIRMA
+
+La configuración operativa organiza la salida con
+`service.output_layout: dirma` y `paths.output: /data/Output/GOES`. Un producto
+de banda 1 para Perú queda en `/data/Output/GOES/G19/Peru/B01/`. Las bandas
+individuales usan `B01` a `B16`, la variante alternativa usa `B09_ALT` y los
+RGB usan `TrueColor` o `Simple_Water_Vapor`. Las vistas rápidas en gris
+se archivan bajo `Bands/<escaneo>`.
+
+La publicación traduce la ruta local a la estructura habitual
+`<dominio>/<GOESnn>/<identificador de producto>` para no cambiar las rutas de
+Dropbox. Los PNG ya generados en `data/output` permanecen allí. El publicador
+puede seguir recuperando salidas previas registradas bajo ese directorio.

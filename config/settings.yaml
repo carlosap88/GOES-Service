@@ -20,6 +20,7 @@
 service:
   name: "GOES Service"
   environment: "production"
+  output_layout: dirma
   timezone: "UTC"
   log_level: "INFO"
 
@@ -34,7 +35,7 @@ service:
 paths:
   input: "/data/Input/GOES"
   ready: "./runtime/incoming-ready"
-  output: "./data/output"
+  output: "/data/Output/GOES"
   cache: "./data/cache"
   temp: "./data/temp"
   state: "./runtime/state"

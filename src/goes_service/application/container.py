@@ -164,12 +164,17 @@ def build_container(settings: Settings) -> Container:
 
     workflow = settings.section("workflow")
 
+    output_layout = settings.section("service").get("output_layout", "standard")
+    if output_layout not in {"standard", "dirma"}:
+        raise ValueError("service.output_layout debe ser standard o dirma.")
     filesystem = settings.section("publishers").get("filesystem", {})
     publisher = None
     if filesystem.get("enabled"):
         publisher = FilesystemPublisher(
             settings.resolve_path(filesystem.get("destination", "./data/published")),
             source_root=settings.path("output"),
+            source_layout=output_layout,
+            legacy_source_root=project_root / "data" / "output" if output_layout == "dirma" else None,
         )
 
     processing = ProcessingService(
@@ -184,6 +189,7 @@ def build_container(settings: Settings) -> Container:
         ),
         max_attempts=int(workflow.get("max_attempts", 3)),
         publisher=publisher,
+        output_layout=output_layout,
         max_image_age_minutes=int(settings.section("monitoring").get("max_image_age_minutes", 25)),
     )
 

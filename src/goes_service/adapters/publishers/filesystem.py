@@ -6,17 +6,30 @@ from tempfile import NamedTemporaryFile
 from typing import Iterable
 
 from goes_service.core.atomic import update_latest_image
+from goes_service.products.common.output_paths import publication_relative_path
 
 
 class FilesystemPublisher:
     name = "filesystem"
 
-    def __init__(self, destination: Path, source_root: Path | None = None):
+    def __init__(
+        self, destination: Path, source_root: Path | None = None, *,
+        source_layout: str = "standard", legacy_source_root: Path | None = None,
+    ):
         self.destination = destination.resolve()
         self.source_root = source_root.resolve() if source_root else None
+        self.source_layout = source_layout
+        self.legacy_source_root = legacy_source_root.resolve() if legacy_source_root else None
 
     def destination_for(self, source: Path) -> Path:
-        relative = source.resolve().relative_to(self.source_root) if self.source_root else Path(source.name)
+        if self.source_root is None:
+            return self.destination / source.name
+        source = source.resolve()
+        if self.legacy_source_root and source.is_relative_to(self.legacy_source_root):
+            return self.destination / source.relative_to(self.legacy_source_root)
+        relative = source.relative_to(self.source_root)
+        if self.source_layout == "dirma":
+            relative = publication_relative_path(relative)
         return self.destination / relative
 
     def needs_repair(self, paths: Iterable[Path]) -> bool:

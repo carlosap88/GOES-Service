@@ -11,6 +11,7 @@ from PIL import Image
 from goes_service.domain.models import ProductResult, RunStatus, Scan
 from goes_service.products.base import BaseProduct
 from goes_service.products.common.header import add_product_header
+from goes_service.products.common.output_paths import product_directory
 
 
 def _channel_from_name(path: Path) -> int | None:
@@ -141,6 +142,12 @@ class BandsProduct(BaseProduct):
             / str(config.get("output_subdir", "bands"))
             / scan.scan_id
         )
+        if config.get("_output_layout") == "dirma":
+            domain = config.get("_domain", config.get("domain", {}))
+            domain_id = str(domain.get("id", "DOMAIN")).upper() if isinstance(domain, Mapping) else "DOMAIN"
+            base = product_directory(
+                self.output_root, domain_id, scan.satellite.upper(), "GOES_BANDS", "dirma"
+            ) / scan.scan_id
         outputs = tuple(
             base / f"{scan.scan_id}_C{channel:02d}.png"
             for channel in channels

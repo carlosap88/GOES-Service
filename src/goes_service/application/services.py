@@ -61,6 +61,7 @@ class ProcessingService:
         max_attempts: int = 3,
         publisher=None,
         max_image_age_minutes: int = 25,
+        output_layout: str = "standard",
     ) -> None:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
@@ -72,6 +73,7 @@ class ProcessingService:
         self.max_attempts = max_attempts
         self.publisher = publisher
         self.max_image_age_minutes = max_image_age_minutes
+        self.output_layout = output_layout
 
     @staticmethod
     def _external_product_id(request: dict[str, Any]) -> str:
@@ -290,6 +292,7 @@ class ProcessingService:
                         "_product_name": run_name,
                         "_product_id": external_id,
                         "_request_id": request.get("request_id", ""),
+                        "_output_layout": self.output_layout,
                         "_domain": domain,
                         "domain": domain,
                     }

@@ -23,7 +23,7 @@ class ProductRegistry:
         self.output_root = Path(output_root)
 
         self.factories: dict[str, Callable[[], object]] = {
-            "manifest": lambda: ManifestProduct(self.output_root),
+            "manifest": lambda: ManifestProduct(self.output_root, self.project_root),
             "truecolor": self._build_truecolor,
             "single_channel": self._build_single_channel,
             "simple_water_vapor": self._build_simple_water_vapor,
