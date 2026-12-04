@@ -375,7 +375,8 @@ def test_dirma_flat_publication_renders_and_uploads_the_requested_animation(tmp_
     assert "codec_name=h264" in probe and "nb_frames=2" in probe
 
 
-def test_local_animation_survives_dropbox_folder_failure(tmp_path):
+@pytest.mark.parametrize("dropbox_enabled", [False, True])
+def test_local_animation_with_dropbox_disabled_or_unavailable(tmp_path, dropbox_enabled):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("ffmpeg unavailable")
@@ -393,8 +394,8 @@ def test_local_animation_survives_dropbox_folder_failure(tmp_path):
     image.save(folder / "G19_CH13_latest.png")
     cache = tmp_path / "cache"
     report = publish_media(
-        source, cache, dropbox.DropboxPublisher(OfflineDropbox()),
+        source, cache, dropbox.DropboxPublisher(OfflineDropbox()) if dropbox_enabled else None,
         Animator(ffmpeg, None, 10, 4, 1280),
     )
-    assert report["errors"] == 2 and report["animations"] == 0
+    assert report["errors"] == (2 if dropbox_enabled else 0) and report["animations"] == 0
     assert (cache.joinpath(*relative.parts) / "animation.mp4").stat().st_size > 0
