@@ -4,9 +4,8 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
-from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
 from goes_service.adapters.publishers.filesystem import LatestPublication
 from goes_service.core.config import Settings
 from goes_service.core.image_names import image_prefix
@@ -14,11 +13,14 @@ from goes_service.products.common.output_paths import is_latest_image, latest_im
 
 from .animation import Animator
 
+if TYPE_CHECKING:
+    from goes_service.adapters.publishers.dropbox import DropboxPublisher
+
 log = logging.getLogger(__name__)
 
 
 def publish_media(
-    source: Path, cache: Path, publisher: DropboxPublisher, animator: Animator,
+    source: Path, cache: Path, publisher: DropboxPublisher | None, animator: Animator,
     *, images: Iterable[Path] | None = None,
 ) -> dict[str, int]:
     candidates = latest_images_by_series(source) if images is None else images
@@ -30,9 +32,9 @@ def publish_media(
     return _publish_series(items, cache, publisher, animator)
 
 
-def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: Animator) -> dict[str, int]:
+def _publish_series(items, cache: Path, publisher: DropboxPublisher | None, animator: Animator) -> dict[str, int]:
     report = {"series": len(items), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
-    if not items:
+    if not items and publisher is not None:
         try:
             publisher.ensure_root()
         except Exception:
@@ -40,7 +42,7 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: A
             report["errors"] += 1
         return report
 
-    for image, relative, history in items:
+    for image, relative, _ in items if publisher is not None else ():
         try:
             changed = publisher.publish(image, relative)
         except Exception:
@@ -63,6 +65,8 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: A
             log.info("Animación pendiente de PNG históricos para %s.", relative)
             continue
         log.info("MP4 local de %s: %s", relative, video)
+        if publisher is None:
+            continue
         try:
             changed = publisher.publish(video, relative)
         except Exception:
@@ -78,7 +82,7 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: A
 class MediaPublication:
     source: Path
     cache: Path
-    publisher: DropboxPublisher
+    publisher: DropboxPublisher | None
     animator: Animator
 
     def publish(self, images: Iterable[Path] | None = None) -> dict[str, int]:
@@ -124,17 +128,22 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
     config = settings.section("publishers")
     dropbox = config.get("dropbox", {})
     filesystem = config.get("filesystem", {})
-    if dropbox.get("enabled") is not True:
-        raise ValueError("Active publishers.dropbox.enabled en la configuración.")
     if filesystem.get("enabled") is not True:
         raise ValueError("Active el publicador local para usar su histórico de PNG.")
     options = settings.section("animation")
     source = settings.resolve_path(filesystem.get("destination", "./data/published"))
     destination = source / "Animacion"
-    publisher = DropboxPublisher.from_credentials(
-        settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
-        dropbox.get("folder", GOES_DROPBOX_ROOT),
-    )
+    publisher = None
+    if dropbox.get("enabled") is True:
+        try:
+            from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
+
+            publisher = DropboxPublisher.from_credentials(
+                settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
+                dropbox.get("folder", GOES_DROPBOX_ROOT),
+            )
+        except (ImportError, OSError, ValueError, KeyError):
+            log.exception("Dropbox no pudo iniciarse. Se generarán los MP4 locales.")
     animator = Animator(
         ffmpeg=str(options.get("ffmpeg", "ffmpeg")),
         history_minutes=None,
@@ -143,4 +152,5 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
         max_dimension=int(options.get("max_dimension", 1280)),
     )
     return MediaPublication(source, destination, publisher, animator)
+
 
