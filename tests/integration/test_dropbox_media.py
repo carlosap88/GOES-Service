@@ -54,12 +54,12 @@ def test_dropbox_only_replaces_fixed_paths(tmp_path):
     video.write_bytes(b"video")
     assert publisher.publish(video, series)
     assert api.data == {
-        "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/G19_TRUECOLOR_latest.png": b"new",
-        "/Dirma_Products/GOES Service/animacion/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
+        "/Dirma_Products/GOES/PERU/G19_TRUECOLOR_latest.png": b"new",
+        "/Dirma_Products/GOES/ANIMACIONES/G19_TRUECOLOR_PERU.mp4": b"video",
     }
     assert len(api.writes) == 3
-    assert api.directories[:2] == ["/Dirma_Products", "/Dirma_Products/GOES Service"]
-    assert all(path.startswith("/Dirma_Products/GOES Service/") for path in api.writes)
+    assert api.directories[:2] == ["/Dirma_Products", "/Dirma_Products/GOES"]
+    assert all(path.startswith("/Dirma_Products/GOES/") for path in api.writes)
     historical = tmp_path / "20261203T220000Z.png"
     historical.write_bytes(b"historic")
     with pytest.raises(ValueError, match="solo admite"):
@@ -182,7 +182,7 @@ def test_publication_creates_goes_root_even_without_images(tmp_path):
     report = publish_media(tmp_path / "empty", tmp_path / "cache", publisher, animator)
 
     assert report["series"] == 0 and report["errors"] == 0
-    assert api.directories == ["/Dirma_Products", "/Dirma_Products/GOES Service"]
+    assert api.directories == ["/Dirma_Products", "/Dirma_Products/GOES"]
     assert not api.writes
 
 
@@ -196,7 +196,7 @@ def test_publication_cannot_target_sibling_services():
 def test_existing_goes_folder_accepted_without_modifying_siblings(tmp_path):
     class ExistingFoldersDropbox(FakeDropbox):
         def files_create_folder_v2(self, path, *, autorename):
-            assert path in {"/Dirma_Products", "/Dirma_Products/GOES Service"}
+            assert path in {"/Dirma_Products", "/Dirma_Products/GOES"}
             raise exceptions.ApiError(
                 "request",
                 files.CreateFolderError.path(files.WriteError.conflict(files.WriteConflictError.folder)),
@@ -237,36 +237,22 @@ def test_reconcile_uploads_only_active_series_missing_from_cycle(tmp_path):
 
     service = MediaPublication(local, tmp_path / "cache", publisher, Animator("ffmpeg", None, 10, 4, 1280))
     service.reconcile({("PERU", "GOES_CH01"), ("LIMA", "GOES_CH01")}, {found["LIMA"]})
-    assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_CH01/G19_CH01_latest.png"]
+    assert api.writes == ["/Dirma_Products/GOES/PERU/G19_CH01_latest.png"]
 
 
-def test_dropbox_retires_legacy_image_only_after_verified_named_upload(tmp_path):
-    class MigratingDropbox(FakeDropbox):
-        def files_get_metadata(self, path):
-            metadata = super().files_get_metadata(path)
-            if path in {old, old_descriptive}:
-                return files.FileMetadata(
-                    name=PurePosixPath(path).name, rev="abcdef123456", content_hash=metadata.content_hash,
-                )
-            return metadata
-
-        def files_delete_v2(self, path, parent_rev):
-            assert parent_rev == "abcdef123456"
-            assert self.data[named] == b"current"
-            del self.data[path]
-
-    base = "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR"
-    old = f"{base}/latest.png"
-    old_descriptive = f"{base}/GOES19_TRUECOLOR_latest.png"
-    named = f"{base}/G19_TRUECOLOR_latest.png"
-    video = f"{base}/animation.mp4"
-    api = MigratingDropbox()
-    api.data.update({old: b"previous", old_descriptive: b"previous", video: b"animation"})
+def test_legacy_dropbox_configuration_publishes_to_the_new_root(tmp_path):
+    api = FakeDropbox()
+    legacy_root = "/Dirma_Products/GOES Service"
+    old = f"{legacy_root}/PERU/GOES19/GOES_TRUECOLOR/latest.png"
+    api.data[old] = b"previous"
     source = tmp_path / "G19_TRUECOLOR_latest.png"
     source.write_bytes(b"current")
-    publisher = dropbox.DropboxPublisher(api)
+    publisher = dropbox.DropboxPublisher(api, legacy_root)
     assert publisher.publish(source, PurePosixPath("PERU/GOES19/GOES_TRUECOLOR"))
-    assert api.data == {named: b"current", video: b"animation"}
+    assert api.data == {
+        old: b"previous",
+        "/Dirma_Products/GOES/PERU/G19_TRUECOLOR_latest.png": b"current",
+    }
 
 
 def test_only_one_local_latest_per_series_during_migration(tmp_path):
@@ -301,7 +287,7 @@ def test_dropbox_keeps_its_series_name_when_local_image_contains_domain(tmp_path
     image = tmp_path / "G19_TRUECOLOR_PERU_latest.png"
     image.write_bytes(b"current")
     assert publisher.publish(image, PurePosixPath("PERU/GOES19/GOES_TRUECOLOR"))
-    assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/G19_TRUECOLOR_latest.png"]
+    assert api.writes == ["/Dirma_Products/GOES/PERU/G19_TRUECOLOR_latest.png"]
 
 
 def test_animation_starts_with_one_frame_and_excludes_other_requests(tmp_path):
@@ -348,12 +334,11 @@ def test_dirma_flat_publication_renders_and_uploads_the_requested_animation(tmp_
     paths = [first]
     local.publish(paths)
     report = media.publish_flat(local.latest_publications(paths))
-    base = "/Dirma_Products/GOES Service"
-    series = "ANTARTIDA/GOES19/GOES_CH13__71D35FF1"
-    video_key = f"{base}/animacion/{series}/animation.mp4"
+    base = "/Dirma_Products/GOES"
+    video_key = f"{base}/ANIMACIONES/G19_CH13_ANTARTIDA.mp4"
     assert report["images"] == report["animations"] == 1
     assert report["errors"] == 0
-    assert set(api.data) == {f"{base}/{series}/G19_CH13__71D35FF1_latest.png", video_key}
+    assert set(api.data) == {f"{base}/ANTARTIDA/G19_CH13_latest.png", video_key}
     initial_video = api.data[video_key]
 
     second = archive_dir / "G19_CH13__71D35FF1_20261204T0450Z.png"
