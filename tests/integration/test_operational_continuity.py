@@ -105,7 +105,7 @@ def test_failed_publication_preserves_previous_version(tmp_path, monkeypatch):
 
 
 def test_cycle_retries_only_unpublished_product(settings, monkeypatch):
-    settings.raw["publishers"] = {"filesystem": {"enabled": True, "destination": str(settings.path("output") / "public")}}
+    settings.raw["publishers"] = {"filesystem": {"enabled": True, "flat_latest": False, "destination": str(settings.path("output") / "public")}}
     create_scan(settings)
     container = build_container(settings)
     processing = container.processing_service
@@ -163,7 +163,7 @@ def test_upgrades_an_existing_database_without_losing_completed_runs(tmp_path):
 
 def test_cycle_restores_previous_publication_without_regenerating(settings, tmp_path, monkeypatch):
     target = tmp_path / "published"
-    settings.raw["publishers"] = {"filesystem": {"enabled": True, "destination": str(target)}}
+    settings.raw["publishers"] = {"filesystem": {"enabled": True, "flat_latest": False, "destination": str(target)}}
     container = build_container(settings)
     processing = container.processing_service
     processing.products["truecolor"] = {"enabled": True}
@@ -187,7 +187,7 @@ def test_cycle_restores_previous_publication_without_regenerating(settings, tmp_
 
 def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(settings, monkeypatch):
     settings.raw["publishers"] = {
-        "filesystem": {"enabled": True, "destination": str(settings.path("output") / "public")}
+        "filesystem": {"enabled": True, "flat_latest": False, "destination": str(settings.path("output") / "public")}
     }
     create_scan(settings)
     container = build_container(settings)
@@ -255,3 +255,49 @@ def test_disappearing_netcdf_is_retried_without_consuming_product_attempts(setti
     monkeypatch.setattr(container.processing_service.registry, "create", original)
     assert runner.run(skip_download=True)[1][0].status == RunStatus.SUCCEEDED
     assert container.scans.counts() == {"done": 1}
+
+
+def test_flat_publication_keeps_only_named_aliases_and_preserves_domain_histories(settings, monkeypatch):
+    settings.raw["publishers"] = {"filesystem": {"enabled": True, "destination": str(settings.path("output").parent / "published")}}
+    create_scan(settings)
+    container = build_container(settings)
+    service = container.processing_service
+    service.products["truecolor"] = {"enabled": True}
+    monkeypatch.setattr(container.request_service, "get_active_requests", lambda: [
+        {"request_id": domain, "product": {"id": "GOES_TRUECOLOR"}, "domain": {"id": domain}}
+        for domain in ("PERU", "LIMA")
+    ])
+    seen = []
+
+    class Product:
+        def process(self, scan, config, *, dry_run=False):
+            assert config["_write_latest"] is False
+            domain = config["domain"]["id"]
+            folder = settings.path("output") / domain / "GOES19" / "GOES_TRUECOLOR"
+            folder.mkdir(parents=True, exist_ok=True)
+            outputs = []
+            for minute in ("0000", "0010"):
+                archive = folder / f"G19_TRUECOLOR_20261204T{minute}Z.png"
+                Image.new("RGB", (8, 8), "blue" if domain == "PERU" else "green").save(archive)
+                outputs.append(archive)
+            return ProductResult(config["_product_name"], scan.scan_id, RunStatus.SUCCEEDED, tuple(outputs))
+
+    class Media:
+        def publish_flat(self, items):
+            for item in items:
+                assert item.image.is_file()
+                assert len(list(item.history[0].glob("*.png"))) == 2
+                seen.append(str(item.series))
+            return {"series": len(seen), "errors": 0}
+
+    service.media_factory = Media
+    monkeypatch.setattr(service.registry, "create", lambda name: Product())
+    _, results = Orchestrator(container).run(skip_download=True)
+    assert [r.status for r in results] == [RunStatus.SUCCEEDED] * 2
+    assert sorted(seen) == ["LIMA/GOES19/GOES_TRUECOLOR", "PERU/GOES19/GOES_TRUECOLOR"]
+    mirror = service.publisher.destination
+    assert sorted(path.name for path in mirror.iterdir()) == [
+        "G19_TRUECOLOR_LIMA_latest.png", "G19_TRUECOLOR_PERU_latest.png",
+    ]
+    assert not list(settings.path("output").rglob("*_latest.png"))
+    assert len(list(settings.path("output").rglob("*.png"))) == 4

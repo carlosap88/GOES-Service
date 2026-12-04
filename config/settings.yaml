@@ -244,6 +244,7 @@ monitoring:
 publishers:
   filesystem:
     enabled: true
+    flat_latest: true
     type: "filesystem"
     destination: "./data/published"
 

@@ -293,3 +293,12 @@ def test_mixed_archive_names_keep_latest_and_avoid_duplicate_animation_frames(tm
     update_latest_image(prior, latest)
     assert latest.read_bytes() == modern.read_bytes()
     assert Animator("ffmpeg", None, 10, 4, 1280)._frames(tmp_path) == [prior, modern]
+
+
+def test_dropbox_keeps_its_series_name_when_local_image_contains_domain(tmp_path):
+    api = FakeDropbox()
+    publisher = dropbox.DropboxPublisher(api)
+    image = tmp_path / "G19_TRUECOLOR_PERU_latest.png"
+    image.write_bytes(b"current")
+    assert publisher.publish(image, PurePosixPath("PERU/GOES19/GOES_TRUECOLOR"))
+    assert api.writes == ["/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/G19_TRUECOLOR_latest.png"]

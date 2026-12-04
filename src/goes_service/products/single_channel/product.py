@@ -211,7 +211,8 @@ class SingleChannelProduct(BaseProduct):
         )
         output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
         latest = output_dir / latest_filename(source_id, product_id)
-        outputs = (output, latest)
+        write_latest = config.get("_write_latest", True)
+        outputs = (output, latest) if write_latest else (output,)
 
         if dry_run:
             return ProductResult(
@@ -245,7 +246,8 @@ class SingleChannelProduct(BaseProduct):
             footer=lambda frame, box: apply_raster_colorbar(frame, self.project_root, config, logo_box=box),
         )
         _atomic_save(output, image)
-        update_latest_image(output, latest)
+        if write_latest:
+            update_latest_image(output, latest)
 
         return ProductResult(
             result_name,
@@ -254,7 +256,7 @@ class SingleChannelProduct(BaseProduct):
             outputs,
             (
                 f"{product_id}: C{channel:02d} generado con {physical_quantity} "
-                f"en {domain_id}/{source_id}/{product_id}; {latest.name} actualizado"
+                f"en {domain_id}/{source_id}/{product_id}"
             ),
             time.monotonic() - started,
         )

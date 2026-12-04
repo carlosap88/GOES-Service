@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
+from goes_service.adapters.publishers.filesystem import LatestPublication
 from goes_service.core.config import Settings
 from goes_service.products.common.output_paths import is_latest_image, latest_images_by_series
 
@@ -21,7 +22,15 @@ def publish_media(
 ) -> dict[str, int]:
     candidates = latest_images_by_series(source) if images is None else images
     series = sorted({path for path in candidates if is_latest_image(path) and path.is_file()})
-    report = {"series": len(series), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
+    items = [
+        (image, PurePosixPath(*image.parent.relative_to(source).parts), image.parent)
+        for image in series
+    ]
+    return _publish_series(items, cache, publisher, animator)
+
+
+def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: Animator) -> dict[str, int]:
+    report = {"series": len(items), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
     try:
         publisher.ensure_root()
     except Exception:
@@ -30,8 +39,7 @@ def publish_media(
         return report
 
     published_images = []
-    for image in series:
-        relative = PurePosixPath(*image.parent.relative_to(source).parts)
+    for image, relative, history in items:
         try:
             changed = publisher.publish(image, relative)
         except Exception:
@@ -39,7 +47,7 @@ def publish_media(
             log.exception("Falló la publicación de la imagen %s.", relative)
             continue
         report["images" if changed else "unchanged"] += 1
-        published_images.append((image.parent, relative))
+        published_images.append((history, relative))
 
     for folder, relative in published_images:
         try:
@@ -63,6 +71,14 @@ class MediaPublication:
 
     def publish(self, images: Iterable[Path] | None = None) -> dict[str, int]:
         report = publish_media(self.source, self.cache, self.publisher, self.animator, images=images)
+        return self._log_report(report)
+
+    def publish_flat(self, publications: Iterable[LatestPublication]) -> dict[str, int]:
+        items = [(item.image, item.series, item.history) for item in publications if item.image.is_file()]
+        return self._log_report(_publish_series(items, self.cache, self.publisher, self.animator))
+
+    @staticmethod
+    def _log_report(report: dict[str, int]) -> dict[str, int]:
         log.info(
             "Dropbox GOES | series=%d | PNG=%d | MP4=%d | sin cambios=%d | errores=%d",
             report["series"], report["images"], report["animations"],
@@ -112,6 +128,3 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
     )
     return MediaPublication(source, cache, publisher, animator)
 
-
-def run_media(settings: Settings) -> dict[str, int]:
-    return build_media_publisher(settings).publish()

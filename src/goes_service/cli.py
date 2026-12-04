@@ -134,13 +134,11 @@ def main(argv=None):
         return 0
 
     if args.command == "publish-media":
-        from goes_service.publication.media import run_media
-
         configure_logging(s.path("logs") / "dropbox", str(s.section("service").get("log_level", "INFO")))
         try:
             lock = s.section("service").get("lock_file", "./runtime/goes-service.lock")
             with ProcessLock(s.resolve_path(lock)):
-                report = run_media(s)
+                report = build_container(s).processing_service.publish_current_media()
         except (OSError, ValueError, KeyError, LockError) as exc:
             console.print(str(exc), markup=False)
             return 2

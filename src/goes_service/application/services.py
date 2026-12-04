@@ -246,6 +246,15 @@ class ProcessingService:
         if media is None or self.publisher is None:
             return
         try:
+            if self.publisher.flat_latest:
+                items = [
+                    item for item in self.publisher.latest_publications(paths)
+                    if item.image.is_file() and (not retry or item.image not in attempted)
+                ]
+                if items:
+                    attempted.update(item.image for item in items)
+                    media.publish_flat(items)
+                return
             images = {
                 self.publisher.destination_for(path) for path in paths if is_latest_image(path)
             }
@@ -257,6 +266,24 @@ class ProcessingService:
                 media.publish(images)
         except Exception:
             log.exception("Falló la sincronización con Dropbox. El PNG local se conserva.")
+
+    def publish_current_media(self) -> dict[str, int]:
+        if self.media_factory is None or self.publisher is None:
+            raise ValueError("Habilite los publicadores filesystem y dropbox.")
+        media = self.media_factory()
+        if not self.publisher.flat_latest:
+            return media.publish()
+        executions = self._executions()
+        self.restore_publication(executions)
+        items = {}
+        for execution in executions:
+            success = self.run_repo.latest_success(execution["run_name"])
+            if not success:
+                continue
+            paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
+            for item in self.publisher.latest_publications(paths):
+                items[item.image] = item
+        return media.publish_flat(items.values())
 
     def preview(self, scans: list[Scan], limit: int = 100) -> list[ProductResult]:
         results: list[ProductResult] = []
@@ -339,6 +366,7 @@ class ProcessingService:
                         "_product_id": external_id,
                         "_request_id": request.get("request_id", ""),
                         "_output_layout": self.output_layout,
+                        "_write_latest": not (self.publisher and self.publisher.flat_latest),
                         "_domain": domain,
                         "domain": domain,
                     }
@@ -440,9 +468,10 @@ class ProcessingService:
                  str(item["overrides"].get("product_id", item["external_id"])).upper())
                 for item in executions if item["plugin_name"] != "manifest"
             }
-            try:
-                media.reconcile(active_media, attempted_media)
-            except Exception:
-                log.exception("Falló la recuperación de publicaciones desde el espejo local.")
+            if self.publisher and not self.publisher.flat_latest:
+                try:
+                    media.reconcile(active_media, attempted_media)
+                except Exception:
+                    log.exception("Falló la recuperación de publicaciones desde el espejo local.")
         log_freshness(self.freshness(executions))
         return results

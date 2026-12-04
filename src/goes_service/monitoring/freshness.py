@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from goes_service.core.time import utcnow
+from goes_service.products.common.output_paths import is_latest_image
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ def image_freshness(products, runs, publisher, max_age_minutes: int) -> dict:
                 Path(path) for path in json.loads(success["outputs_json"] or "[]")
                 if Path(path).suffix.lower() == ".png"
             ]
+            if publisher and publisher.flat_latest:
+                files = [path for path in files if not is_latest_image(path)]
             row.update(observed_at=observed_at.isoformat(), age_minutes=round(age, 1))
             if not files or not all(_present(path) for path in files):
                 row["state"] = "missing"

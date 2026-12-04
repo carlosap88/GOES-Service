@@ -15,20 +15,28 @@ def atomic_write_text(path: Path, content: str) -> None:
         if os.path.exists(temp): os.unlink(temp)
 
 
-def update_latest_image(source: Path, destination: Path) -> None:
-    """Copy the newest archived observation to the latest alias without rolling it back."""
-    from shutil import copyfile
+def newest_archive(source: Path, directories: tuple[Path, ...]) -> Path:
     current = archive_observation(source)
-    if current:
-        series, minute, modern = current
-        newest = (minute, modern, source.name)
-        for path in source.parent.glob("*.png"):
+    if current is None:
+        return source
+    series, minute, modern = current
+    newest = (minute, modern, source.name)
+    for directory in directories:
+        for path in directory.glob("*.png"):
             candidate = archive_observation(path)
             if candidate is None or candidate[0] != series or not path.is_file():
                 continue
             rank = (*candidate[1:], path.name)
             if rank > newest:
                 newest, source = rank, path
+    return source
+
+
+def update_latest_image(source: Path, destination: Path) -> None:
+    """Copy the newest archived observation to the latest alias without rolling it back."""
+    from shutil import copyfile
+
+    source = newest_archive(source, (source.parent,))
     temporary = destination.with_suffix(".png.part")
     try:
         copyfile(source, temporary)

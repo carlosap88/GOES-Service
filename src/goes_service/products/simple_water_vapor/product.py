@@ -195,7 +195,8 @@ class SimpleWaterVaporProduct(BaseProduct):
         )
         output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
         latest = output_dir / latest_filename(source_id, product_id)
-        outputs = (output, latest)
+        write_latest = config.get("_write_latest", True)
+        outputs = (output, latest) if write_latest else (output,)
 
         if dry_run:
             return ProductResult(
@@ -233,7 +234,8 @@ class SimpleWaterVaporProduct(BaseProduct):
 
         image = add_product_header(image, scan, "RGB SIMPLE WATER VAPOR", source_id)
         _atomic_save(output, image)
-        update_latest_image(output, latest)
+        if write_latest:
+            update_latest_image(output, latest)
 
         return ProductResult(
             result_name,
@@ -242,7 +244,7 @@ class SimpleWaterVaporProduct(BaseProduct):
             outputs,
             (
                 f"{product_id}: Simple Water Vapor RGB generado con B13/B08/B10; "
-                "leyenda aplicada; {latest.name} actualizado"
+                "leyenda aplicada"
             ),
             time.monotonic() - started,
         )

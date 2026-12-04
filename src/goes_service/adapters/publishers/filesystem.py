@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
 from typing import Iterable
 
-from goes_service.core.atomic import update_latest_image
+from goes_service.core.atomic import newest_archive, update_latest_image
 from goes_service.products.common.output_paths import (
-    is_latest_image, latest_filename, publication_relative_path,
+    flat_latest_filename, is_latest_image, latest_filename, product_directory, publication_relative_path,
 )
+
+
+@dataclass(frozen=True)
+class LatestPublication:
+    image: Path
+    series: PurePosixPath
+    archive: Path
+    history: tuple[Path, ...]
 
 
 class FilesystemPublisher:
@@ -17,28 +26,80 @@ class FilesystemPublisher:
     def __init__(
         self, destination: Path, source_root: Path | None = None, *,
         source_layout: str = "standard", legacy_source_root: Path | None = None,
+        flat_latest: bool = False,
     ):
         self.destination = destination.resolve()
         self.source_root = source_root.resolve() if source_root else None
         self.source_layout = source_layout
+        self.flat_latest = flat_latest
         self.legacy_source_root = legacy_source_root.resolve() if legacy_source_root else None
 
-    def destination_for(self, source: Path) -> Path:
+    def _relative(self, source: Path) -> Path:
         if self.source_root is None:
-            return self.destination / source.name
+            return Path(source.name)
         source = source.resolve()
         if self.legacy_source_root and source.is_relative_to(self.legacy_source_root):
-            relative = source.relative_to(self.legacy_source_root)
-        else:
-            relative = source.relative_to(self.source_root)
-            if self.source_layout == "dirma":
-                relative = publication_relative_path(relative)
+            return source.relative_to(self.legacy_source_root)
+        relative = source.relative_to(self.source_root)
+        if self.source_layout == "dirma":
+            return publication_relative_path(relative)
+        return relative
+
+    def destination_for(self, source: Path) -> Path:
+        relative = self._relative(source)
+        if self.flat_latest:
+            domain, satellite, product, _ = relative.parts
+            return self.destination / flat_latest_filename(domain, satellite, product)
         if len(relative.parts) == 4 and is_latest_image(relative):
             _, satellite, product, _ = relative.parts
             relative = relative.with_name(latest_filename(satellite, product))
         return self.destination / relative
 
+    def latest_publications(self, paths: Iterable[Path]) -> list[LatestPublication]:
+        result = {}
+        for archive in paths:
+            if archive.suffix.lower() != ".png" or is_latest_image(archive) or not archive.is_file():
+                continue
+            domain, satellite, product, _ = self._relative(archive).parts
+            image = self.destination / flat_latest_filename(domain, satellite, product)
+            directories = [archive.parent]
+            if self.source_root is not None:
+                directories.append(product_directory(
+                    self.source_root, domain, satellite, product, self.source_layout,
+                ))
+            if self.legacy_source_root:
+                directories.append(self.legacy_source_root / domain / satellite / product)
+            history = tuple(dict.fromkeys(directories))
+            result[image] = LatestPublication(
+                image, PurePosixPath(domain, satellite, product), newest_archive(archive, history), history,
+            )
+        return list(result.values())
+
+    @staticmethod
+    def _matches(source: Path, target: Path) -> bool:
+        if not target.is_file():
+            return False
+        a, b = source.stat(), target.stat()
+        return a.st_size > 0 and (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
+
+    @staticmethod
+    def _copy(source: Path, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=target.parent, prefix=".publish-", delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            shutil.copy2(source, temporary)
+            if not temporary.stat().st_size or temporary.stat().st_size != source.stat().st_size:
+                raise OSError(f"Publicación incompleta: {source}")
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def needs_repair(self, paths: Iterable[Path]) -> bool:
+        if self.flat_latest:
+            return any(
+                not self._matches(item.archive, item.image) for item in self.latest_publications(paths)
+            )
         images = [path for path in paths if path.suffix.lower() == ".png"]
         if not images or not all(path.is_file() and path.stat().st_size > 0 for path in images):
             return False
@@ -52,6 +113,13 @@ class FilesystemPublisher:
         return False
 
     def publish(self, paths: Iterable[Path], *, dry_run=False) -> list[Path]:
+        if self.flat_latest:
+            publications = self.latest_publications(paths)
+            for item in publications:
+                if not dry_run and not self._matches(item.archive, item.image):
+                    self._copy(item.archive, item.image)
+            return [item.image for item in publications]
+
         sources = [path for path in paths if path.suffix.lower() == ".png"]
         aliases = {path.parent: path for path in sources if is_latest_image(path)}
         archives = [path for path in sources if not is_latest_image(path)]
@@ -59,16 +127,7 @@ class FilesystemPublisher:
         for source in archives:
             target = self.destination_for(source)
             if not dry_run and source.resolve() != target.resolve():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with NamedTemporaryFile(dir=target.parent, prefix=".publish-", delete=False) as handle:
-                    temporary = Path(handle.name)
-                try:
-                    shutil.copy2(source, temporary)
-                    if not temporary.stat().st_size or temporary.stat().st_size != source.stat().st_size:
-                        raise OSError(f"Publicación incompleta: {source}")
-                    temporary.replace(target)
-                finally:
-                    temporary.unlink(missing_ok=True)
+                self._copy(source, target)
             published.append(target)
             if source.parent in aliases:
                 latest = self.destination_for(aliases[source.parent])

@@ -9,7 +9,7 @@ from typing import BinaryIO
 
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
-from goes_service.products.common.output_paths import latest_filename, legacy_latest_filenames
+from goes_service.products.common.output_paths import flat_latest_filename, latest_filename, legacy_latest_filenames
 
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
@@ -143,9 +143,10 @@ class DropboxPublisher:
     def publish(self, source: Path, series: PurePosixPath) -> bool:
         if series.is_absolute() or len(series.parts) != 3 or ".." in series.parts:
             raise ValueError("La serie debe identificar dominio, satélite y producto.")
-        _, satellite, product = series.parts
+        domain, satellite, product = series.parts
         named_image = latest_filename(satellite, product)
-        if source.name not in {*legacy_latest_filenames(satellite, product), named_image, "animation.mp4"}:
+        local_name = flat_latest_filename(domain, satellite, product)
+        if source.name not in {*legacy_latest_filenames(satellite, product), named_image, local_name, "animation.mp4"}:
             raise ValueError("Dropbox solo admite la imagen vigente de la serie y animation.mp4.")
         is_image = source.name != "animation.mp4"
         remote = self.root / series / (named_image if is_image else source.name)

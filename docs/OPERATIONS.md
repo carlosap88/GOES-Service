@@ -21,15 +21,21 @@ ejecución.
 
 ## Publicación y monitoreo
 
-Con `publishers.filesystem.enabled` activo, los PNG se copian a
-`publishers.filesystem.destination` conservando su estructura de carpetas. La
-copia se escribe en un archivo temporal y reemplaza el destino al terminar. Si
-falla se registra el producto como fallido y puede reintentarse en otro ciclo.
-Al recuperar un escaneo antiguo, el archivo vigente `*_latest.png` de cada serie fechada
-sigue apuntando a su observación más reciente. Cada ciclo restaura las
-publicaciones que falten a partir de los últimos PNG locales registrados en
-SQLite. Para hacerlo sin consultar NOAA ni recalcular imágenes, ejecute
-`goes-service --config config/settings.yaml publish`.
+Con `publishers.filesystem.enabled` y `flat_latest` activos, la carpeta
+`data/published` recibe un único PNG vigente por satélite, producto y dominio,
+sin subcarpetas. Por ejemplo, `G19_TRUECOLOR_PERU_latest.png` y
+`G19_TRUECOLOR_LIMA_latest.png` son salidas distintas. El histórico fechado
+se escribe en `paths.output`; la modalidad plana no guarda otra copia de
+`latest` allí ni replica el histórico en el publicador local. La copia
+vigente se actualiza de forma atómica y preserva la observación más reciente
+al recuperar escaneos anteriores. Los archivos que existían antes de esta
+migración permanecen disponibles.
+
+Dropbox usa el directorio de cada serie y el nombre habitual sin dominio
+en el archivo, como `G19_TRUECOLOR_latest.png`. El MP4 se genera desde el
+histórico de la serie en el disco de salida. Para recuperar publicaciones sin
+descargar ni recalcular, ejecute
+`goes-service --config config/settings.site.yaml publish-media`.
 
 `goes-service --config config/settings.yaml health` devuelve la edad del PNG
 más reciente de cada solicitud meteorológica activa, calculada desde la hora de
@@ -47,7 +53,7 @@ antes y después de la recuperación.
 ## Dropbox y animaciones
 
 El ciclo principal de GOES-Service publica en Dropbox al completar cada
-producto con una imagen vigente. Envía la imagen primero y luego renderiza y publica
+producto con una imagen vigente en el publicador local. Envía la imagen primero y luego renderiza y publica
 el MP4 con las últimas 10 escenas de esa serie, ordenadas por hora de
 observación. Dropbox conserva las rutas fijas `<satélite>_<producto>_latest.png` y `animation.mp4`
 por dominio, satélite y producto, con reemplazo y sin renombrado automático.

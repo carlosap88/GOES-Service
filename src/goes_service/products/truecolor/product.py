@@ -169,7 +169,8 @@ class TrueColorProduct(BaseProduct):
         )
         output = output_dir / archived_filename(source_id, product_id, scan.observed_at, scan.scan_id)
         latest = output_dir / latest_filename(source_id, product_id)
-        outputs = (output, latest)
+        write_latest = config.get("_write_latest", True)
+        outputs = (output, latest) if write_latest else (output,)
 
         if dry_run:
             return ProductResult(
@@ -214,7 +215,8 @@ class TrueColorProduct(BaseProduct):
         image = add_product_header(image, scan, "RGB TRUE COLOR", source_id)
 
         _atomic_save(output, image)
-        update_latest_image(output, latest)
+        if write_latest:
+            update_latest_image(output, latest)
 
         return ProductResult(
             result_name,
@@ -223,7 +225,7 @@ class TrueColorProduct(BaseProduct):
             outputs,
             (
                 f"TrueColor generado en {domain_id}/{source_id}/{product_id}; "
-                f"{latest.name} actualizado"
+                f"{output.name} generado"
             ),
             time.monotonic() - started,
         )

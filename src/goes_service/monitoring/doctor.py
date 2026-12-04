@@ -163,7 +163,10 @@ def _check_dropbox(settings: Settings) -> list[Check]:
         dropbox.get("credentials_file", "secrets/dropbox.credentials.json")
     )
     ffmpeg = str(settings.section("animation").get("ffmpeg", "ffmpeg"))
-    image_count = len(latest_images_by_series(mirror))
+    image_count = (
+        sum(path.is_file() for path in mirror.glob("*_latest.png"))
+        if local.get("flat_latest", True) is True else len(latest_images_by_series(mirror))
+    )
     checks.extend([
         Check("dropbox:local", local.get("enabled") is True, f"{mirror} · {image_count} PNG vigentes"),
         Check("dropbox:credentials", credentials.is_file(), str(credentials)),

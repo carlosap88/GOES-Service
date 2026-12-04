@@ -74,3 +74,7 @@ def latest_images_by_series(root: Path) -> list[Path]:
             if path.parent not in aliases or aliases[path.parent][0] < priority:
                 aliases[path.parent] = (priority, path)
     return sorted(path for _, path in aliases.values())
+
+
+def flat_latest_filename(domain: str, satellite: str, product: str) -> str:
+    return f"{image_prefix(satellite, product)}_{domain.upper()}_latest.png"

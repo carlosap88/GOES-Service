@@ -25,9 +25,11 @@ class Animator:
         self.fps = fps
         self.max_dimension = max_dimension
 
-    def _frames(self, source: Path) -> list[Path]:
+    def _frames(self, source: Path | tuple[Path, ...]) -> list[Path]:
         observed = {}
-        for path in source.glob("*.png"):
+        directories = (source,) if isinstance(source, Path) else source
+        paths = (path for folder in directories for path in folder.glob("*.png"))
+        for path in paths:
             archive = archive_observation(path)
             if archive is None or not path.is_file():
                 continue
@@ -44,7 +46,7 @@ class Animator:
             ordered = [timestamp for timestamp in ordered if timestamp >= cutoff]
         return [observed[timestamp][1] for timestamp in ordered[-self.max_frames:]]
 
-    def render(self, source: Path, destination: Path) -> Path | None:
+    def render(self, source: Path | tuple[Path, ...], destination: Path) -> Path | None:
         frames = self._frames(source)
         if len(frames) < 2:
             return None

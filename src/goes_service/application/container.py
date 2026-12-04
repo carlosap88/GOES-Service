@@ -180,6 +180,7 @@ def build_container(settings: Settings) -> Container:
             settings.resolve_path(filesystem.get("destination", "./data/published")),
             source_root=settings.path("output"),
             source_layout=output_layout,
+            flat_latest=filesystem.get("flat_latest", True) is True,
             legacy_source_root=project_root / "data" / "output" if output_layout == "dirma" else None,
         )
 

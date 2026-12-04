@@ -151,7 +151,11 @@ class BandsProduct(BaseProduct):
             archive = directory / archived_filename(satellite, product, scan.observed_at, scan.scan_id)
             latest = directory / latest_filename(satellite, product)
             jobs.append((channel, archive, latest))
-        outputs = tuple(path for _, archive, latest in jobs for path in (archive, latest))
+        write_latest = config.get("_write_latest", True)
+        outputs = tuple(
+            path for _, archive, latest in jobs
+            for path in ((archive, latest) if write_latest else (archive,))
+        )
 
         if dry_run:
             return ProductResult(
@@ -166,7 +170,8 @@ class BandsProduct(BaseProduct):
         for channel, archive, latest in jobs:
             array = _read_array(files[channel])
             _save_gray(archive, array, config, scan, channel)
-            update_latest_image(archive, latest)
+            if write_latest:
+                update_latest_image(archive, latest)
 
         return ProductResult(
             result_name,
