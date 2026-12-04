@@ -122,3 +122,30 @@ def test_download_storage_appends_satellite_product_and_band(tmp_path):
     service = DownloadStorage(config, None, logging.getLogger("test"))
     path = service.get_output_path(satellite, 1, "noaa/file.nc")
     assert path.relative_to(config.input_dir).as_posix() == "G19/ABI-L1b-RadF/B01/file.nc"
+
+
+def test_keeps_only_last_24_hours_of_managed_downloads(tmp_path):
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone
+
+    config = replace(_config(tmp_path, keep=1), netcdf_max_age_hours=24)
+    now = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)
+
+    def create(hours_ago, managed):
+        scan_id = (now - timedelta(hours=hours_ago)).strftime("%Y%j%H%M%S") + "0"
+        path = _netcdf(config, scan_id)
+        if managed:
+            config.ready_dir.mkdir(parents=True, exist_ok=True)
+            (config.ready_dir / f"G19_{scan_id}.ready").write_text(
+                f"satellite=G19\nproduct={config.product}\nscan_id={scan_id}\n"
+            )
+        return path
+
+    expired = create(25, True)
+    unmanaged = create(26, False)
+    at_limit = create(24, True)
+    recent = create(12, True)
+    latest = create(1, True)
+    assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean(now=now) == (1, 1)
+    assert not expired.exists()
+    assert all(path.exists() for path in (unmanaged, at_limit, recent, latest))

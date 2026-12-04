@@ -265,7 +265,8 @@ animation:
 
 retention:
   enabled: true
-  netcdf_enabled: false
+  netcdf_enabled: true
+  netcdf_max_age_hours: 24
   input_days: 3
   output_days: 30
   temp_hours: 24

@@ -33,9 +33,12 @@ class DownloadConfig:
     max_retries: int = 5
     netcdf_retention_scans: int = 8
     netcdf_retention_enabled: bool = True
+    netcdf_max_age_hours: int | None = None
 
     @property
     def max_age_minutes(self) -> int:
+        if self.netcdf_retention_enabled and self.netcdf_max_age_hours is not None:
+            return min(self.hours_back, self.netcdf_max_age_hours) * 60
         return self.hours_back * 60
 
     def validate(self) -> None:
@@ -54,6 +57,10 @@ class DownloadConfig:
             raise ValueError("max_scans_per_run debe ser >= 1")
         if self.netcdf_retention_scans < 1:
             raise ValueError("netcdf_retention_scans debe ser >= 1")
+        if self.netcdf_max_age_hours is not None and (
+            type(self.netcdf_max_age_hours) is not int or self.netcdf_max_age_hours < 1
+        ):
+            raise ValueError("retention.netcdf_max_age_hours debe ser un entero positivo.")
         if not self.satellites:
             raise ValueError("Debe configurarse al menos un satélite")
 

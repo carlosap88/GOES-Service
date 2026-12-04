@@ -43,9 +43,13 @@ class NativeDownloadProvider:
                 self.logger,
             ).clean()
             self.logger.info(
-                "Retención NetCDF finalizada: conservar=%d, escaneos limpiados=%d, "
+                "Retención NetCDF finalizada: límite=%s, escaneos limpiados=%d, "
                 "archivos eliminados=%d.",
-                self.config.netcdf_retention_scans,
+                (
+                    f"{self.config.netcdf_max_age_hours} h"
+                    if self.config.netcdf_max_age_hours is not None
+                    else f"{self.config.netcdf_retention_scans} escaneos"
+                ),
                 cleaned_scans,
                 deleted_files,
             )

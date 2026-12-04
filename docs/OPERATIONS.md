@@ -146,3 +146,11 @@ y satélites configurados. Verifique el montaje y los permisos de la cuenta
 del servicio antes de iniciar un ciclo. Para conservar los escaneos previos
 del clon, puede copiar el contenido de `data/input/G19/ABI-L1b-RadF/` a
 `/data/Input/GOES/G19/ABI-L1b-RadF/` sin sobrescribir los archivos existentes.
+
+Para aplicar el límite de 24 horas a los NetCDF, use
+`retention.netcdf_enabled: true` y `retention.netcdf_max_age_hours: 24`. La
+configuración DIRMA ya incluye esos valores. Esta modalidad reemplaza la
+retención por número de escaneos, calcula la edad con el inicio de observación
+UTC del NetCDF y exige el marcador READY correspondiente al satélite y
+producto. Los archivos sin marcador coincidente quedan fuera de la limpieza
+para proteger datos de otros procesos que usen el mismo disco.

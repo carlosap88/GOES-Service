@@ -245,6 +245,7 @@ def build_native_download_provider(
             )
         ),
         netcdf_retention_enabled=netcdf_enabled,
+        netcdf_max_age_hours=retention.get("netcdf_max_age_hours"),
         netcdf_retention_scans=int(
             retention.get("netcdf_scans", 8)
         ),
