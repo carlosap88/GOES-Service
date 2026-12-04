@@ -222,3 +222,33 @@ def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(sett
     assert events == ["png:LIMA", "dropbox:LIMA", "png:PERU", "dropbox:PERU"]
     assert runner.run(skip_download=True)[1] == []
     assert events[-2:] == ["dropbox:LIMA", "dropbox:PERU"]
+
+
+def test_disappearing_netcdf_is_retried_without_consuming_product_attempts(settings, monkeypatch):
+    create_scan(settings)
+    container = build_container(settings)
+    (scan,) = container.discovery_service.execute()
+    path = Path(scan.metadata["files"][0])
+    data = path.read_bytes()
+    original = container.processing_service.registry.create
+    calls = []
+
+    class InterruptedProduct:
+        def process(self, scan, config, *, dry_run=False):
+            calls.append(scan.scan_id)
+            path.unlink()
+            raise FileNotFoundError(path)
+
+    monkeypatch.setattr(container.processing_service.registry, "create", lambda name: InterruptedProduct())
+    runner = Orchestrator(container)
+    _, results = runner.run(skip_download=True)
+    assert len(results) == 1 and results[0].status == RunStatus.SKIPPED
+    assert container.scans.counts() == {"ready": 1}
+    assert container.runs.is_pending(scan.scan_id, "goes_manifest@local", 1)
+    assert runner.run(skip_download=True)[1] == []
+    assert len(calls) == 1
+
+    path.write_bytes(data)
+    monkeypatch.setattr(container.processing_service.registry, "create", original)
+    assert runner.run(skip_download=True)[1][0].status == RunStatus.SUCCEEDED
+    assert container.scans.counts() == {"done": 1}

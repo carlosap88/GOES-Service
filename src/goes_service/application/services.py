@@ -78,6 +78,20 @@ class ProcessingService:
         self.media_factory = media_factory
 
     @staticmethod
+    def _missing_input(scan: Scan) -> Path | None:
+        for value in scan.metadata.get("files", []):
+            path = Path(value)
+            if not path.is_file():
+                return path
+        return None
+
+    def _defer_scan(self, scan: Scan, missing: Path) -> None:
+        message = f"NetCDF no disponible: {missing}"
+        self.scan_repo.set_status(scan.scan_id, ScanStatus.READY, message)
+        self.markers.set(scan.scan_id, "READY", message)
+        log.warning("Escaneo %s aplazado para recuperar entradas: %s", scan.scan_id, missing)
+
+    @staticmethod
     def _external_product_id(request: dict[str, Any]) -> str:
         external_id = str(request.get("product", {}).get("id", "")).strip().upper()
         if not external_id:
@@ -294,6 +308,10 @@ class ProcessingService:
 
         for row in rows:
             scan = self.scan_repo.scan_from_row(row)
+            missing = self._missing_input(scan)
+            if missing is not None:
+                self._defer_scan(scan, missing)
+                continue
             self.scan_repo.set_status(scan.scan_id, ScanStatus.PROCESSING)
             self.markers.set(scan.scan_id, "PROCESSING")
             failed = False
@@ -364,6 +382,15 @@ class ProcessingService:
                     )
                     continue
                 except Exception as exc:
+                    if isinstance(exc, FileNotFoundError):
+                        missing = self._missing_input(scan)
+                        if missing is not None:
+                            self._defer_scan(scan, missing)
+                            results.append(ProductResult(
+                                run_name, scan.scan_id, RunStatus.SKIPPED, (),
+                                f"Entrada NetCDF desapareció: {missing.name}. Se reintentará.",
+                            ))
+                            break
                     failed = True
                     result = ProductResult(
                         run_name,
@@ -383,6 +410,8 @@ class ProcessingService:
                     if not self.continue_on_error:
                         break
 
+            if missing is not None:
+                continue
             if failed or self.run_repo.has_failed(scan.scan_id, run_names):
                 self.scan_repo.set_status(
                     scan.scan_id,
