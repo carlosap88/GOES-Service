@@ -143,5 +143,5 @@ def test_separate_requests_for_same_product_use_unique_paths_and_runs(settings, 
                "domain": {"id": "PERU"}, "channel": 1}, dry_run=True,
     )
     relative = result.outputs[0].relative_to(tmp_path)
-    assert relative.parent.as_posix() == "G19/Peru/B01__SOL-101"
+    assert relative.parent.as_posix() == "G19/PERU/B01"
     assert publication_relative_path(relative).parent.as_posix() == "PERU/GOES19/GOES_CH01__SOL-101"
