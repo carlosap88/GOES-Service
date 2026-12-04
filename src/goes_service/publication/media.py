@@ -9,6 +9,7 @@ from typing import Iterable
 from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
 from goes_service.adapters.publishers.filesystem import LatestPublication
 from goes_service.core.config import Settings
+from goes_service.core.image_names import image_prefix
 from goes_service.products.common.output_paths import is_latest_image, latest_images_by_series
 
 from .animation import Animator
@@ -38,23 +39,26 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher, animator: A
         report["errors"] += 1
         return report
 
-    published_images = []
     for image, relative, history in items:
         try:
             changed = publisher.publish(image, relative)
         except Exception:
             report["errors"] += 1
             log.exception("Falló la publicación de la imagen %s.", relative)
-            continue
-        report["images" if changed else "unchanged"] += 1
-        published_images.append((history, relative))
+        else:
+            report["images" if changed else "unchanged"] += 1
 
-    for folder, relative in published_images:
+    for _, relative, history in items:
         try:
-            video = animator.render(folder, cache.joinpath(*relative.parts))
+            _, satellite, product = relative.parts
+            video = animator.render(
+                history, cache.joinpath(*relative.parts), series=image_prefix(satellite, product),
+            )
             if video:
                 changed = publisher.publish(video, relative)
                 report["animations" if changed else "unchanged"] += 1
+            else:
+                log.info("Animación pendiente de PNG históricos para %s.", relative)
         except Exception:
             report["errors"] += 1
             log.exception("Falló la animación de %s.", relative)
