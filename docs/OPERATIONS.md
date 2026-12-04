@@ -88,8 +88,12 @@ y los fotogramas temporales quedan en DIRMA.
    .venv/bin/goes-service --config config/settings.site.yaml publish-media
    ```
 
-   Con una aplicación **App folder**, `/GOES-Service` es relativa a su carpeta
-   asignada en Dropbox, normalmente `Apps/<nombre de la app>/GOES-Service`.
+   El publicador crea `/Dirma_Products/GOES Service` si falta. Con acceso
+   **App folder**, esa ruta es relativa a la carpeta asignada, normalmente
+   `Apps/<nombre de la app>/Dirma_Products/GOES Service`. Una carpeta ubicada
+   en la raíz general de la cuenta está fuera de esa autorización. La opción
+   histórica `/GOES-Service` se interpreta como la nueva ruta, y cualquier
+   otro destino se rechaza. La migración no elimina publicaciones antiguas.
 
 ### Programar en Ubuntu
 
@@ -117,7 +121,7 @@ Dropbox depende de la cuenta y es independiente de los dos archivos activos.
 
 Para consultar las carpetas de la aplicación publicadora, ejecute
 `goes-service --config config/settings.site.yaml dropbox-list --recursive`.
-Puede indicar una carpeta con `--path /GOES-Service`.
+Puede indicar una carpeta con `--path "/Dirma_Products/GOES Service"`.
 
 Para inventariar la cuenta completa, cree una aplicación separada con acceso
 **Full Dropbox** y habilite solamente `files.metadata.read`. Autorice esa

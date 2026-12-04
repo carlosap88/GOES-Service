@@ -54,10 +54,12 @@ def test_dropbox_only_replaces_fixed_paths(tmp_path):
     video.write_bytes(b"video")
     assert publisher.publish(video, series)
     assert api.data == {
-        "/GOES-Service/PERU/GOES19/GOES_TRUECOLOR/latest.png": b"new",
-        "/GOES-Service/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
+        "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/latest.png": b"new",
+        "/Dirma_Products/GOES Service/PERU/GOES19/GOES_TRUECOLOR/animation.mp4": b"video",
     }
     assert len(api.writes) == 3
+    assert api.directories[:2] == ["/Dirma_Products", "/Dirma_Products/GOES Service"]
+    assert all(path.startswith("/Dirma_Products/GOES Service/") for path in api.writes)
     historical = tmp_path / "20261203T220000Z.png"
     historical.write_bytes(b"historic")
     with pytest.raises(ValueError, match="solo admite"):
@@ -171,3 +173,39 @@ def test_inventory_authorization_requests_only_metadata(tmp_path, monkeypatch):
     credentials = tmp_path / "inventory.credentials.json"
     dropbox.authorize("test-app", credentials, inventory=True)
     assert credentials.is_file()
+
+
+def test_publication_creates_goes_root_even_without_images(tmp_path):
+    api = FakeDropbox()
+    publisher = dropbox.DropboxPublisher(api)
+    animator = SimpleNamespace()
+    report = publish_media(tmp_path / "empty", tmp_path / "cache", publisher, animator)
+
+    assert report["series"] == 0 and report["errors"] == 0
+    assert api.directories == ["/Dirma_Products", "/Dirma_Products/GOES Service"]
+    assert not api.writes
+
+
+def test_publication_cannot_target_sibling_services():
+    api = FakeDropbox()
+    with pytest.raises(ValueError, match="solo admite"):
+        dropbox.DropboxPublisher(api, "/Dirma_Products/GFS Service")
+    assert not api.directories and not api.writes
+
+
+def test_existing_goes_folder_accepted_without_modifying_siblings(tmp_path):
+    class ExistingFoldersDropbox(FakeDropbox):
+        def files_create_folder_v2(self, path, *, autorename):
+            assert path in {"/Dirma_Products", "/Dirma_Products/GOES Service"}
+            raise exceptions.ApiError(
+                "request",
+                files.CreateFolderError.path(files.WriteError.conflict(files.WriteConflictError.folder)),
+                None, None,
+            )
+
+    api = ExistingFoldersDropbox()
+    original = {"/Dirma_Products/GFS Service/data.nc": b"unchanged"}
+    api.data = dict(original)
+    report = publish_media(tmp_path / "empty", tmp_path / "cache", dropbox.DropboxPublisher(api), None)
+    assert not report["errors"]
+    assert api.data == original

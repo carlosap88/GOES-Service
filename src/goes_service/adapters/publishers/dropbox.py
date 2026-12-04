@@ -11,6 +11,7 @@ from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
+GOES_DROPBOX_ROOT = "/Dirma_Products/GOES Service"
 
 
 def _content_hash(stream: BinaryIO) -> str:
@@ -66,11 +67,14 @@ def list_folders(credentials_file: Path, path: str, *, recursive: bool = False) 
 
 
 class DropboxPublisher:
-    def __init__(self, client: Dropbox, root: str):
+    def __init__(self, client: Dropbox, root: str = GOES_DROPBOX_ROOT):
         self.client = client
-        self.root = PurePosixPath(root)
-        if self.root.anchor != "/" or len(self.root.parts) < 2 or ".." in self.root.parts:
-            raise ValueError("La carpeta Dropbox debe ser una ruta como /GOES-Service.")
+        configured = PurePosixPath(root)
+        allowed = PurePosixPath(GOES_DROPBOX_ROOT)
+        if configured not in {allowed, PurePosixPath("/GOES-Service")}:
+            raise ValueError(f"La publicación solo admite la carpeta Dropbox {GOES_DROPBOX_ROOT}.")
+        # Treat the original default as a migration alias, never as a second destination.
+        self.root = allowed
         self._directories: set[str] = set()
 
     @classmethod
@@ -92,6 +96,9 @@ class DropboxPublisher:
                 if not write_error.is_conflict() or not write_error.get_conflict().is_folder():
                     raise
             self._directories.add(key)
+
+    def ensure_root(self) -> None:
+        self._ensure_directory(self.root)
 
     def _upload(self, stream: BinaryIO, key: str, checksum: str):
         options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path, PurePosixPath
 
-from goes_service.adapters.publishers.dropbox import DropboxPublisher
+from goes_service.adapters.publishers.dropbox import GOES_DROPBOX_ROOT, DropboxPublisher
 from goes_service.core.config import Settings
 
 from .animation import Animator
@@ -16,6 +16,13 @@ def publish_media(
 ) -> dict[str, int]:
     series = sorted(path for path in source.glob("*/*/*/latest.png") if path.is_file())
     report = {"series": len(series), "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
+    try:
+        publisher.ensure_root()
+    except Exception:
+        log.exception("No se pudo comprobar o crear la carpeta de publicación GOES en Dropbox.")
+        report["errors"] += 1
+        return report
+
     published_images = []
     for image in series:
         relative = PurePosixPath(*image.parent.relative_to(source).parts)
@@ -54,7 +61,7 @@ def run_media(settings: Settings) -> dict[str, int]:
     cache = settings.path("cache") / "dropbox-media"
     publisher = DropboxPublisher.from_credentials(
         settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
-        dropbox.get("folder", "/GOES-Service"),
+        dropbox.get("folder", GOES_DROPBOX_ROOT),
     )
     animator = Animator(
         ffmpeg=str(options.get("ffmpeg", "ffmpeg")),

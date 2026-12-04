@@ -249,7 +249,7 @@ publishers:
   dropbox:
     enabled: false
     credentials_file: "secrets/dropbox.credentials.json"
-    folder: "/GOES-Service"
+    folder: "/Dirma_Products/GOES Service"
 
 animation:
   ffmpeg: ffmpeg
