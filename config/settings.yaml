@@ -249,7 +249,7 @@ publishers:
     destination: "./data/published"
 
   dropbox:
-    enabled: false
+    enabled: true
     credentials_file: "secrets/dropbox.credentials.json"
     folder: "/Dirma_Products/GOES Service"
 
