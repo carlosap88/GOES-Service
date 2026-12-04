@@ -80,16 +80,26 @@ class Animator:
                     frame.save(folder / f"frame-{index:04}.png")
 
             video = folder / "animation.mp4"
-            subprocess.run(
-                [
-                    self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-                    "-framerate", str(self.fps), "-i", str(folder / "frame-%04d.png"),
-                    "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "24",
-                    "-pix_fmt", "yuv420p", "-threads", "1", "-movflags", "+faststart", str(video),
-                ],
-                check=True,
-                timeout=180,
-            )
+            try:
+                subprocess.run(
+                    [
+                        self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                        "-framerate", str(self.fps), "-i", str(folder / "frame-%04d.png"),
+                        "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "24",
+                        "-pix_fmt", "yuv420p", "-threads", "1", "-movflags", "+faststart", str(video),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+            except FileNotFoundError as exc:
+                raise OSError(f"No se encontró el ejecutable FFmpeg: {self.ffmpeg}") from exc
+            except subprocess.CalledProcessError as exc:
+                details = (exc.stderr or "").strip()
+                raise OSError(f"FFmpeg terminó con código {exc.returncode}: {details}") from exc
+            except subprocess.TimeoutExpired as exc:
+                raise OSError("FFmpeg excedió el límite de 180 segundos.") from exc
             if not video.stat().st_size:
                 raise OSError("FFmpeg produjo un MP4 vacío.")
             video.replace(output)
