@@ -69,5 +69,6 @@ def test_abi_colorbar_leaves_logo_corner_clear():
         original, project, {"channel": 9, "product_id": "GOES_CH09_ALT"}, logo_box=box,
     )
     assert result.crop(box).tobytes() == original.crop(box).tobytes()
-    difference = ImageChops.difference(original, result).getbbox()
-    assert difference is not None and difference[0] >= box[2]
+    assert result.crop((0, 0, original.width, original.height)).tobytes() == original.tobytes()
+    assert result.height > original.height
+    assert result.getpixel((0, result.height - 1)) != result.getpixel((result.width - 1, result.height - 1))
