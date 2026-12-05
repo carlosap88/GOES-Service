@@ -25,6 +25,7 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
         "RIGHT": -60, "BOTTOM": -20, "RESOLUCION": 1, "ESTADO": True,
     }
     rows = {
+        "DETALLE_PRODUCTOS": [],
         "DOMINIOS": [
             {"DOMINIO_ID": "FULLDISK", "PROYECCION": "ABI", "RESOLUCION": "NATIVA",
              "ESTADO": "ACTIVO"},
@@ -86,3 +87,36 @@ def test_channel_10_processes_native_grid_without_reprojection(tmp_path):
         assert image.width == 64 and image.height > 40
         assert image.getpixel((0, image.height - 40)) == (0, 0, 0)
         assert image.getpixel((1, image.height - 40)) != (0, 0, 0)
+
+
+def test_configured_domain_can_supply_multiple_product_details(tmp_path, monkeypatch):
+    (tmp_path / "credentials.json").touch()
+    repository = GoogleSheetsRepository(GoogleSheetsConfig("test", tmp_path / "credentials.json"))
+    rows = {
+        "PRODUCTOS_CONFIGURADOS": [
+            {"CONFIGURACION_ID": "CFG", "DOMINIO_ID": "PERU", "PRODUCTO_ID": "GOES_CH13", "ESTADO": True},
+            {"CONFIGURACION_ID": "LEGACY", "DOMINIO_ID": "28b22c72", "PRODUCTO_ID": "GOES_CH15", "ESTADO": True},
+        ],
+        "DETALLE_PRODUCTOS": [
+            {"DETALLE_ID": "D1", "CONFIGURACION_ID": "CFG", "PRODUCTO_ID": "GOES_CH09", "ESTADO": True,
+             "CANTIDAD_IMAGENES": 11, "ARCHIVO_ETIQUETAS": "files/points.ini"},
+            {"DETALLE_ID": "D2", "CONFIGURACION_ID": "CFG", "PRODUCTO_ID": "GOES_CH10", "ESTADO": "ACTIVO"},
+            {"DETALLE_ID": "D3", "CONFIGURACION_ID": "CFG", "PRODUCTO_ID": "GOES_CH13", "ESTADO": False},
+        ],
+        "DOMINIOS": [
+            {"DOMINIO_ID": "28b22c72", "NOMBRE": "PERU", "PROYECCION": "EPSG:4326",
+             "TOP": 2, "LEFT": -90, "RIGHT": -65, "BOTTOM": -20, "ESTADO": True},
+        ],
+        "CATALOGO_PRODUCTOS": [
+            {"PRODUCTO_ID": product, "FUENTE": "GOES", "ESTADO": True}
+            for product in ("GOES_CH09", "GOES_CH10", "GOES_CH13", "GOES_CH15")
+        ],
+    }
+    monkeypatch.setattr(repository, "_read_records", rows.__getitem__)
+    products = repository.get_active_requests()
+    assert [(row["request_id"], row["product"]["id"]) for row in products] == [
+        ("D1", "GOES_CH09"), ("D2", "GOES_CH10"), ("LEGACY", "GOES_CH15"),
+    ]
+    assert products[0]["domain"]["id"] == "28b22c72"
+    assert products[0]["animation_frames"] == 11
+    assert products[0]["labels_attachment"] == "files/points.ini"
