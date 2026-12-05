@@ -109,7 +109,7 @@ class GoogleSheetsRepository:
             Lista de configuraciones operativas listas para el pipeline.
         """
 
-        requests = self.get_requests()
+        requests = self._configured_products()
         domains = self._read_records(self._config.domains_sheet)
         products = self._read_records(self._config.products_sheet)
 
@@ -135,6 +135,13 @@ class GoogleSheetsRepository:
             product_id = self._text(request.get("PRODUCTO_ID"))
 
             domain = domains_by_id.get(domain_id)
+            if domain is None and domain_id:
+                matches = [
+                    row for row in domains_by_id.values()
+                    if self._text(row.get("NOMBRE")).casefold() == domain_id.casefold()
+                ]
+                if len(matches) == 1:
+                    domain = matches[0]
             product = products_by_id.get(product_id)
 
             if domain is None:
@@ -153,7 +160,7 @@ class GoogleSheetsRepository:
             if not self._as_bool(product.get("ACTIVO", product.get("ESTADO"))):
                 continue
 
-            normalized_id = self._text(request.get("CONFIGURACION_ID")) or self._text(request.get("SOLICITUD_ID"))
+            normalized_id = self._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID"))
             try:
                 normalized = self._build_request(
                     request=request, domain=domain, product=product,
@@ -171,6 +178,42 @@ class GoogleSheetsRepository:
             active_requests.append(normalized)
 
         return active_requests
+
+    def _configured_products(self) -> list[dict[str, Any]]:
+        configurations = self.get_requests()
+        try:
+            details = self._read_records("DETALLE_PRODUCTOS")
+        except GoogleSheetsRepositoryError as exc:
+            if not isinstance(exc.__cause__, gspread.WorksheetNotFound):
+                raise
+            return configurations
+
+        parents = {
+            self._text(row.get("CONFIGURACION_ID")): row
+            for row in configurations if self._text(row.get("CONFIGURACION_ID"))
+        }
+        with_details = set()
+        products = []
+        for detail in details:
+            detail_id = self._text(detail.get("DETALLE_ID"))
+            parent_id = self._text(detail.get("CONFIGURACION_ID"))
+            parent = parents.get(parent_id)
+            if not detail_id or parent is None:
+                log.warning("Detalle de producto %r omitido: ID o configuración %r inválidos.", detail_id, parent_id)
+                continue
+            with_details.add(parent_id)
+            products.append(dict(
+                detail,
+                DOMINIO_ID=parent.get("DOMINIO_ID"),
+                FECHA_CONFIGURACION=parent.get("FECHA_CONFIGURACION"),
+            ))
+
+        products.extend(
+            row for row in configurations
+            if self._text(row.get("CONFIGURACION_ID")) not in with_details
+            and self._text(row.get("PRODUCTO_ID"))
+        )
+        return products
 
     def get_domains(self) -> list[dict[str, Any]]:
         """Devuelve los dominios registrados."""
@@ -248,7 +291,7 @@ class GoogleSheetsRepository:
 
         return {
             "animation_frames": frame_count if not animation or cls._as_bool(animation) else 0,
-            "request_id": cls._text(request.get("CONFIGURACION_ID")) or cls._text(request.get("SOLICITUD_ID")),
+            "request_id": cls._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID")),
             "status": cls._text(request.get("ESTADO")).upper(),
             "priority": cls._text(request.get("PRIORIDAD")).upper(),
             "user": cls._text(request.get("USUARIO")),
