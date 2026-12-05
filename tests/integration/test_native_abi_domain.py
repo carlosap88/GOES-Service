@@ -22,7 +22,7 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
     repository = GoogleSheetsRepository(GoogleSheetsConfig("test", credentials))
     geographic = {
         "PROYECCION": "EPSG:4326", "TOP": 5, "LEFT": -90,
-        "RIGHT": -60, "BOTTOM": -20, "RESOLUCION": 1, "ESTADO": "ACTIVO",
+        "RIGHT": -60, "BOTTOM": -20, "RESOLUCION": 1, "ESTADO": True,
     }
     rows = {
         "DOMINIOS": [
@@ -31,8 +31,8 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
             dict(geographic, DOMINIO_ID="INVALIDO", TOP=""),
             dict(geographic, DOMINIO_ID="PERU"),
         ],
-        "SOLICITUDES": [
-            {"SOLICITUD_ID": ident, "DOMINIO_ID": domain, "PRODUCTO_ID": product,
+        "PRODUCTOS_CONFIGURADOS": [
+            {"CONFIGURACION_ID": ident, "DOMINIO_ID": domain, "PRODUCTO_ID": product,
              "ESTADO": "ACTIVO"}
             for ident, domain, product in [
                 ("NATIVA", "FULLDISK", "GOES_CH10"),
@@ -42,7 +42,7 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
             ]
         ],
         "CATALOGO_PRODUCTOS": [
-            {"PRODUCTO_ID": product, "FUENTE": "GOES", "ACTIVO": True}
+            {"PRODUCTO_ID": product, "FUENTE": "GOES", "ESTADO": True}
             for product in ("GOES_CH10", "GOES_TRUECOLOR")
         ],
     }
