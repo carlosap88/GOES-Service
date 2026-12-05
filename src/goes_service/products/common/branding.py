@@ -32,7 +32,9 @@ def logo_box(image: Image.Image, map_height: int) -> LogoBox:
     )
     target_width = max(1, round(logo.width * scale))
     target_height = max(1, round(logo.height * scale))
-    return margin, height - margin - target_height, margin + target_width, height - margin
+    lift = min(max(1, round(min(width, map_height) * 0.005)), max(0, map_height - margin - target_height))
+    bottom = height - margin - lift
+    return margin, bottom - target_height, margin + target_width, bottom
 
 
 def paste_logo(image: Image.Image, box: LogoBox) -> None:
