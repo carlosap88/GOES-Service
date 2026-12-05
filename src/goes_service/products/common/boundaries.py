@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from cartopy.io.shapereader import Reader
 from matplotlib.cm import ScalarMappable
-from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.colors import FuncNorm, LinearSegmentedColormap, ListedColormap, Normalize
 from PIL import Image
 
 from .branding import LogoBox
@@ -367,6 +367,24 @@ def apply_raster_colorbar(
             vertical_offset = height - logo_box[1] + clearance
     right = 0.95 if logo_box is not None else 0.965
 
+    alt_legend = _product_id(config) in _BAND09_ALT_IDS
+    norm = Normalize(vmin=value_min, vmax=value_max, clip=True)
+    cmap = _cpt_colormap(cpt_path)
+    label_color = "white"
+    if alt_legend:
+        label_color = "black"
+        nodes = np.unique(np.r_[value_min, ticks, value_max])
+        positions = np.linspace(0.0, 1.0, len(nodes))
+        norm = FuncNorm(
+            (lambda values: np.interp(values, nodes, positions),
+             lambda values: np.interp(values, positions, nodes)),
+            vmin=value_min, vmax=value_max, clip=True,
+        )
+        # Preserve the physical CPT colors while placing the marks at equal visual intervals.
+        physical_samples = norm.inverse(np.linspace(0.0, 1.0, 1024))
+        cmap = ListedColormap(cmap((physical_samples - value_min) / (value_max - value_min)))
+        label_size = min(label_size, max(4.0, (right - left) * width / (len(nodes) * 3.2)))
+
     figure = plt.figure(
         figsize=(width / 100.0, bar_height / 100.0),
         dpi=100.0,
@@ -374,10 +392,16 @@ def apply_raster_colorbar(
         facecolor="black",
     )
     try:
+        if alt_legend:
+            inset = 0.012
+            figure.add_artist(plt.Rectangle(
+                (left - inset, 0.49), 1.0 - left + inset, 0.40,
+                transform=figure.transFigure, color="white", linewidth=0, zorder=-1,
+            ))
         cax = figure.add_axes((left, 0.05, right - left, 0.44))
         mappable = ScalarMappable(
-            norm=Normalize(vmin=value_min, vmax=value_max, clip=True),
-            cmap=_cpt_colormap(cpt_path),
+            norm=norm,
+            cmap=cmap,
         )
         mappable.set_array([])
         colorbar = figure.colorbar(mappable, cax=cax, orientation="horizontal", ticks=ticks)
@@ -385,7 +409,7 @@ def apply_raster_colorbar(
         colorbar.ax.xaxis.set_ticks_position("top")
         colorbar.ax.tick_params(
             axis="x",
-            colors="white",
+            colors=label_color,
             width=0,
             length=0,
             pad=max(1.0, label_size * 0.08),
@@ -401,7 +425,7 @@ def apply_raster_colorbar(
             transform=colorbar.ax.transAxes,
             ha="left",
             va="center",
-            color="white",
+            color=label_color,
             fontsize=label_size,
         )
         figure.canvas.draw()
