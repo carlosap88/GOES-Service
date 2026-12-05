@@ -40,7 +40,7 @@ class GoogleSheetsConfig:
     spreadsheet_id: str
     credentials_file: Path
 
-    requests_sheet: str = "SOLICITUDES"
+    requests_sheet: str = "PRODUCTOS_CONFIGURADOS"
     domains_sheet: str = "DOMINIOS"
     products_sheet: str = "CATALOGO_PRODUCTOS"
     labels_column: str = "ARCHIVO_PUNTOS"
@@ -109,7 +109,7 @@ class GoogleSheetsRepository:
             Lista de configuraciones operativas listas para el pipeline.
         """
 
-        requests = self._read_records(self._config.requests_sheet)
+        requests = self.get_requests()
         domains = self._read_records(self._config.domains_sheet)
         products = self._read_records(self._config.products_sheet)
 
@@ -128,7 +128,7 @@ class GoogleSheetsRepository:
         active_requests: list[dict[str, Any]] = []
 
         for request in requests:
-            if self._text(request.get("ESTADO")).upper() != "ACTIVO":
+            if not self._as_bool(request.get("ESTADO")):
                 continue
 
             domain_id = self._text(request.get("DOMINIO_ID"))
@@ -147,12 +147,13 @@ class GoogleSheetsRepository:
                     f"Producto no encontrado: {product_id!r}"
                 )
 
-            if self._text(domain.get("ESTADO")).upper() != "ACTIVO":
+            if not self._as_bool(domain.get("ESTADO")):
                 continue
 
-            if not self._as_bool(product.get("ACTIVO")):
+            if not self._as_bool(product.get("ACTIVO", product.get("ESTADO"))):
                 continue
 
+            normalized_id = self._text(request.get("CONFIGURACION_ID")) or self._text(request.get("SOLICITUD_ID"))
             try:
                 normalized = self._build_request(
                     request=request, domain=domain, product=product,
@@ -161,7 +162,7 @@ class GoogleSheetsRepository:
             except GoogleSheetsRepositoryError as exc:
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: %s",
-                    self._text(request.get("SOLICITUD_ID")),
+                    normalized_id,
                     product_id,
                     domain_id,
                     exc,
@@ -184,7 +185,17 @@ class GoogleSheetsRepository:
     def get_requests(self) -> list[dict[str, Any]]:
         """Devuelve todas las solicitudes."""
 
-        return self._read_records(self._config.requests_sheet)
+        name = self._config.requests_sheet
+        alternatives = {
+            "SOLICITUDES": "PRODUCTOS_CONFIGURADOS",
+            "PRODUCTOS_CONFIGURADOS": "SOLICITUDES",
+        }
+        try:
+            return self._read_records(name)
+        except GoogleSheetsRepositoryError as exc:
+            if name not in alternatives or not isinstance(exc.__cause__, gspread.WorksheetNotFound):
+                raise
+            return self._read_records(alternatives[name])
 
     def _read_records(self, worksheet_name: str) -> list[dict[str, Any]]:
         """Lee una hoja y devuelve sus filas como diccionarios."""
@@ -237,11 +248,11 @@ class GoogleSheetsRepository:
 
         return {
             "animation_frames": frame_count if not animation or cls._as_bool(animation) else 0,
-            "request_id": cls._text(request.get("SOLICITUD_ID")),
+            "request_id": cls._text(request.get("CONFIGURACION_ID")) or cls._text(request.get("SOLICITUD_ID")),
             "status": cls._text(request.get("ESTADO")).upper(),
             "priority": cls._text(request.get("PRIORIDAD")).upper(),
             "user": cls._text(request.get("USUARIO")),
-            "requested_at": cls._text(request.get("FECHA_SOLICITUD")),
+            "requested_at": cls._text(request.get("FECHA_CONFIGURACION")) or cls._text(request.get("FECHA_SOLICITUD")),
             "observations": cls._text(request.get("OBSERVACIONES")),
             "labels_attachment": cls._text(request.get(labels_column)) or (
                 cls._text(request.get("ARCHIVO_ETIQUETAS"))
