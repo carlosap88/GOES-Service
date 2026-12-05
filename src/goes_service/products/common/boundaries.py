@@ -19,6 +19,9 @@ from matplotlib.colors import FuncNorm, LinearSegmentedColormap, ListedColormap,
 from PIL import Image
 
 from .branding import LogoBox
+from .ir_palette import (
+    IR_REFERENCE_CHANNELS, IR_REFERENCE_CPT, IR_REFERENCE_RANGE_C, IR_REFERENCE_TICKS_C,
+)
 from .labels import apply_geographic_labels
 
 LOGGER = logging.getLogger(__name__)
@@ -275,6 +278,8 @@ def _product_cpt_path(
         path = _BAND07_CPT
     elif channel in {8, 9, 10}:
         path = _WATER_VAPOR_CPT
+    elif channel in IR_REFERENCE_CHANNELS:
+        path = IR_REFERENCE_CPT
     else:
         path = _DEFAULT_IR_CPT
 
@@ -306,6 +311,11 @@ def _colorbar_spec(
         ticks = np.arange(value_min, value_max + interval * 0.25, interval)
         unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "%"))).strip() or "%"
         return value_min, value_max, ticks, unit, False
+
+    if channel in IR_REFERENCE_CHANNELS:
+        value_min = float(config.get("temperature_min_c", IR_REFERENCE_RANGE_C[0]))
+        value_max = float(config.get("temperature_max_c", IR_REFERENCE_RANGE_C[1]))
+        return value_min, value_max, np.asarray(IR_REFERENCE_TICKS_C), "°C", True
 
     value_min = float(colorbar_config.get("minimum", config.get("temperature_min_c", -103.0)))
     value_max = float(colorbar_config.get("maximum", config.get("temperature_max_c", 84.0)))
