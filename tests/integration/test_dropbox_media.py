@@ -55,7 +55,7 @@ def test_dropbox_only_replaces_fixed_paths(tmp_path):
     assert publisher.publish(video, series)
     assert api.data == {
         "/Dirma_Products/GOES Service/PERU/G19_TRUECOLOR_latest.png": b"new",
-        "/Dirma_Products/GOES Service/ANIMACIONES/G19_TRUECOLOR_PERU.mp4": b"video",
+        "/Dirma_Products/GOES Service/PERU/ANIMACIONES/G19_TRUECOLOR_PERU.mp4": b"video",
     }
     assert len(api.writes) == 3
     assert api.directories[:2] == ["/Dirma_Products", "/Dirma_Products/GOES Service"]
@@ -335,7 +335,7 @@ def test_dirma_flat_publication_renders_and_uploads_the_requested_animation(tmp_
     local.publish(paths)
     report = media.publish_flat(local.latest_publications(paths))
     base = "/Dirma_Products/GOES Service"
-    video_key = f"{base}/ANIMACIONES/G19_CH13_ANTARTIDA.mp4"
+    video_key = f"{base}/ANTARTIDA/ANIMACIONES/G19_CH13_ANTARTIDA.mp4"
     assert report["images"] == report["animations"] == 1
     assert report["errors"] == 0
     assert set(api.data) == {f"{base}/ANTARTIDA/G19_CH13_latest.png", video_key}
@@ -426,8 +426,9 @@ def test_dropbox_prepares_domain_and_animation_folders_without_files():
     assert api.directories == [
         "/Dirma_Products",
         "/Dirma_Products/GOES Service",
-        "/Dirma_Products/GOES Service/ANIMACIONES",
         "/Dirma_Products/GOES Service/ANTARTIDA",
+        "/Dirma_Products/GOES Service/ANTARTIDA/ANIMACIONES",
         "/Dirma_Products/GOES Service/VRAEM",
+        "/Dirma_Products/GOES Service/VRAEM/ANIMACIONES",
     ]
     assert api.writes == []
