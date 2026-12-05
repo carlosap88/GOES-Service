@@ -109,11 +109,10 @@ class DropboxPublisher:
 
     def ensure_structure(self, domains: set[str]) -> None:
         self.ensure_root()
-        self._ensure_directory(self.root / "ANIMACIONES")
         for domain in sorted(domains):
             if not domain or PurePosixPath(domain).parts != (domain,) or domain == "..":
                 raise ValueError(f"Dominio inválido para Dropbox: {domain!r}")
-            self._ensure_directory(self.root / domain)
+            self._ensure_directory(self.root / domain / "ANIMACIONES")
 
     def _upload(self, stream: BinaryIO, key: str, checksum: str):
         options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)
@@ -156,7 +155,7 @@ class DropboxPublisher:
         if is_image:
             remote = self.root / domain / f"{prefix}_latest.png"
         else:
-            remote = self.root / "ANIMACIONES" / f"{prefix}_{domain}.mp4"
+            remote = self.root / domain / "ANIMACIONES" / f"{prefix}_{domain}.mp4"
         key = remote.as_posix()
 
         with source.open("rb") as stream:
