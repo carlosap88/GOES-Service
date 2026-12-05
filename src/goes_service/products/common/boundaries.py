@@ -20,7 +20,7 @@ from PIL import Image
 
 from .branding import LogoBox
 from .ir_palette import (
-    IR_REFERENCE_CHANNELS, IR_REFERENCE_CPT, IR_REFERENCE_RANGE_C, IR_REFERENCE_TICKS_C,
+    CIRA_ABI_PALETTES, IR_REFERENCE_CPT,
 )
 from .labels import apply_geographic_labels
 
@@ -50,10 +50,6 @@ _LAYER_ZORDER = {
 }
 _SUPPORTED_SCALES = {"10m", "50m", "110m"}
 
-_VISIBLE_CPT = Path("assets/legacy/Colortables/Square Root Visible Enhancement.cpt")
-_BAND07_CPT = Path("assets/legacy/Colortables/SVGAIR2_TEMP.cpt")
-_WATER_VAPOR_CPT = Path("assets/legacy/Colortables/WVCOLOR35.cpt")
-_DEFAULT_IR_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
 _BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
 _BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 _BAND09_ALT_TICKS_K = (330, 320, 310, 300, 290, 280, 270, 260, 250, 240, 235, 230, 210, 190, 170)
@@ -253,7 +249,7 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
     return LinearSegmentedColormap.from_list(
         path.stem,
         list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist())),
-        N=2048 if path.name == IR_REFERENCE_CPT.name else 256,
+        N=2048 if path.name.startswith("CIRA_") or path.name == IR_REFERENCE_CPT.name else 256,
     )
 
 
@@ -272,16 +268,8 @@ def _product_cpt_path(
         path = Path(str(explicit)).expanduser()
     elif _product_id(config) in _BAND09_ALT_IDS:
         path = _BAND09_ALT_CPT
-    elif 1 <= channel <= 6:
-        path = _VISIBLE_CPT
-    elif channel == 7:
-        path = _BAND07_CPT
-    elif channel in {8, 9, 10}:
-        path = _WATER_VAPOR_CPT
-    elif channel in IR_REFERENCE_CHANNELS:
-        path = IR_REFERENCE_CPT
     else:
-        path = _DEFAULT_IR_CPT
+        path = CIRA_ABI_PALETTES[channel][0]
 
     if not path.is_absolute():
         path = project_root / path
@@ -304,25 +292,11 @@ def _colorbar_spec(
         unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "K"))).strip() or "K"
         return value_min, value_max, ticks, unit, True
 
-    if 1 <= channel <= 6:
-        value_min = float(colorbar_config.get("minimum", config.get("reflectance_min_percent", 0.0)))
-        value_max = float(colorbar_config.get("maximum", config.get("reflectance_max_percent", 100.0)))
-        interval = float(colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0)))
-        ticks = np.arange(value_min, value_max + interval * 0.25, interval)
-        unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "%"))).strip() or "%"
-        return value_min, value_max, ticks, unit, False
-
-    if channel in IR_REFERENCE_CHANNELS:
-        value_min = float(config.get("temperature_min_c", IR_REFERENCE_RANGE_C[0]))
-        value_max = float(config.get("temperature_max_c", IR_REFERENCE_RANGE_C[1]))
-        return value_min, value_max, np.asarray(IR_REFERENCE_TICKS_C), "°C", True
-
-    value_min = float(colorbar_config.get("minimum", config.get("temperature_min_c", -103.0)))
-    value_max = float(colorbar_config.get("maximum", config.get("temperature_max_c", 84.0)))
-    interval = float(colorbar_config.get("tick_interval", config.get("colorbar_tick_interval", 10.0)))
-    ticks = np.arange(np.ceil(value_min / interval) * interval, value_max + interval * 0.25, interval)
-    unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "°C"))).strip() or "°C"
-    return value_min, value_max, ticks, unit, False
+    _, (value_min, value_max), unit, ticks = CIRA_ABI_PALETTES[channel]
+    if channel > 6:
+        value_min = float(config.get("temperature_min_c", value_min))
+        value_max = float(config.get("temperature_max_c", value_max))
+    return value_min, value_max, np.asarray(ticks), unit.strip(), channel > 6
 
 
 def apply_raster_colorbar(
@@ -365,17 +339,8 @@ def apply_raster_colorbar(
 
     width, height = image.size
     label_size = float(np.clip(min(width, height) / 75.0, 9.0, 16.0))
-    bar_height = max(52, round(label_size * 4.5))
-    left = 0.015
-    vertical_offset = 0
-    if logo_box is not None:
-        clearance = round(label_size * 2)
-        reserved = (logo_box[2] + clearance) / width
-        if reserved < 0.55:
-            left = max(left, reserved)
-        else:
-            vertical_offset = height - logo_box[1] + clearance
-    right = 0.95 if logo_box is not None else 0.965
+    bar_height = max(32, round(label_size * 3.0))
+    left, right = 0.0, 1.0
 
     alt_legend = _product_id(config) in _BAND09_ALT_IDS
     norm = Normalize(vmin=value_min, vmax=value_max, clip=True)
@@ -403,12 +368,11 @@ def apply_raster_colorbar(
     )
     try:
         if alt_legend:
-            inset = 0.012
             figure.add_artist(plt.Rectangle(
-                (left - inset, 0.49), 1.0 - left + inset, 0.40,
+                (0, 0.40), 1.0, 0.60,
                 transform=figure.transFigure, color="white", linewidth=0, zorder=-1,
             ))
-        cax = figure.add_axes((left, 0.05, right - left, 0.44))
+        cax = figure.add_axes((left, 0.0, right - left, 0.40))
         mappable = ScalarMappable(
             norm=norm,
             cmap=cmap,
@@ -429,15 +393,23 @@ def apply_raster_colorbar(
         if reverse_axis:
             colorbar.ax.invert_xaxis()
         colorbar.ax.text(
-            1.012,
-            1.25,
+            0.995,
+            2.06,
             unit,
             transform=colorbar.ax.transAxes,
-            ha="left",
+            ha="right",
             va="center",
             color=label_color,
             fontsize=label_size,
         )
+        for tick, label in zip(colorbar.get_ticks(), colorbar.ax.get_xticklabels()):
+            position = float(norm(tick))
+            if reverse_axis:
+                position = 1 - position
+            if position < 0.018:
+                label.set_ha("left")
+            elif position > 0.982:
+                label.set_ha("right")
         figure.canvas.draw()
         bar = Image.fromarray(
             np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8),
@@ -446,8 +418,9 @@ def apply_raster_colorbar(
     finally:
         plt.close(figure)
 
-    result = image.convert("RGBA")
-    result.alpha_composite(bar, dest=(0, height - bar_height - vertical_offset))
+    result = Image.new("RGBA", (width, height + bar_height), "black")
+    result.paste(image, (0, 0))
+    result.alpha_composite(bar, dest=(0, height))
     return result.convert("RGB")
 
 
