@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 _SCOPES = ["files.content.write", "files.metadata.read"]
 _CHUNK = 4 * 1024 * 1024
-GOES_DROPBOX_ROOT = "/Dirma_Products/GOES"
+GOES_DROPBOX_ROOT = "/Dirma_Products/GOES Service"
 
 
 def _content_hash(stream: BinaryIO) -> str:
@@ -77,7 +77,7 @@ class DropboxPublisher:
         self.client = client
         configured = PurePosixPath(root)
         allowed = PurePosixPath(GOES_DROPBOX_ROOT)
-        legacy_roots = {PurePosixPath("/GOES-Service"), PurePosixPath("/Dirma_Products/GOES Service")}
+        legacy_roots = {PurePosixPath("/GOES-Service"), PurePosixPath("/Dirma_Products/GOES")}
         if configured != allowed and configured not in legacy_roots:
             raise ValueError(f"La publicación solo admite la carpeta Dropbox {GOES_DROPBOX_ROOT}.")
         # Accept legacy configuration values while publishing to the current root.
