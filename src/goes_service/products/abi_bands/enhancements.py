@@ -6,19 +6,12 @@ from typing import Any, Mapping
 
 import numpy as np
 
+from goes_service.products.common.ir_palette import CIRA_ABI_PALETTES
+
 
 RGBArray = np.ndarray
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
-from goes_service.products.common.ir_palette import (
-    IR_REFERENCE_CHANNELS, IR_REFERENCE_CPT, IR_REFERENCE_RANGE_C,
-)
-
 _DEFAULT_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
-_VISIBLE_CPT = Path("assets/legacy/Colortables/Square Root Visible Enhancement.cpt")
-_VISIBLE_CHANNELS = frozenset({1, 2, 3, 4, 5, 6})
-_BAND07_CPT = Path("assets/legacy/Colortables/SVGAIR2_TEMP.cpt")
-_WATER_VAPOR_CPT = Path("assets/legacy/Colortables/WVCOLOR35.cpt")
-_WATER_VAPOR_CHANNELS = frozenset({8, 9, 10})
 _BAND09_ALT_PRODUCT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 _BAND09_ALT_CPT = Path("assets/colortables/BAND09_ALT.cpt")
 _BAND09_ALT_MIN_K = 170.0
@@ -56,14 +49,8 @@ def _is_band09_alt(config: Mapping[str, Any]) -> bool:
 def _default_cpt_for(config: Mapping[str, Any]) -> Path:
     """Selecciona la paleta científica predeterminada según el canal ABI."""
     channel = _configured_channel(config)
-    if channel in _VISIBLE_CHANNELS:
-        return _VISIBLE_CPT
-    if channel == 7:
-        return _BAND07_CPT
-    if channel in _WATER_VAPOR_CHANNELS:
-        return _WATER_VAPOR_CPT
-    if channel in IR_REFERENCE_CHANNELS:
-        return IR_REFERENCE_CPT
+    if channel in CIRA_ABI_PALETTES:
+        return CIRA_ABI_PALETTES[channel][0]
     return _DEFAULT_CPT
 
 
@@ -172,13 +159,18 @@ def enhance_reflective_cpt(
     reflectance: np.ndarray,
     config: Mapping[str, Any] | None = None,
 ) -> RGBArray:
-    """Aplica Square Root Visible Enhancement a ABI C01-C06."""
+    """Aplica la paleta CIRA a la reflectancia ABI C01-C06."""
     settings = dict(config or {})
     cpt_path = _resolve_cpt_path(settings)
     data = np.asarray(reflectance, dtype=np.float32)
     valid = data[np.isfinite(data)]
     if valid.size == 0:
         raise ValueError("El canal visible no contiene reflectancias válidas.")
+
+    channel = _configured_channel(settings)
+    if channel in CIRA_ABI_PALETTES and channel <= 6 and not settings.get("cpt_path"):
+        limits = CIRA_ABI_PALETTES[channel][1]
+        return apply_cpt(data, cpt_path, value_min=limits[0] / 100, value_max=limits[1] / 100)
 
     low = float(settings.get("percentile_low", 1.0))
     high = float(settings.get("percentile_high", 99.0))
@@ -214,7 +206,8 @@ def enhance_ir_cpt(
         )
 
     temperature_c = temperature_k - np.float32(273.15)
-    defaults = IR_REFERENCE_RANGE_C if _configured_channel(settings) in IR_REFERENCE_CHANNELS else (-103.0, 84.0)
+    palette = CIRA_ABI_PALETTES.get(_configured_channel(settings))
+    defaults = palette[1] if palette else (-103.0, 84.0)
     minimum_c = float(settings.get("temperature_min_c", defaults[0]))
     maximum_c = float(settings.get("temperature_max_c", defaults[1]))
     return apply_cpt(
