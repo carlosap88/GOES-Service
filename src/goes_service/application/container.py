@@ -100,7 +100,7 @@ def _build_request_service(
         spreadsheet_id=str(sheets.get("spreadsheet_id", "")).strip(),
         credentials_file=credentials_file,
         requests_sheet=str(
-            sheets.get("requests_sheet", "SOLICITUDES")
+            sheets.get("configurations_sheet", sheets.get("requests_sheet", "PRODUCTOS_CONFIGURADOS"))
         ).strip(),
         domains_sheet=str(
             sheets.get("domains_sheet", "DOMINIOS")
