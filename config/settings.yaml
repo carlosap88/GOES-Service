@@ -281,7 +281,7 @@ google_sheets:
   enabled: true
   spreadsheet_id: "1lL2_PKroMMZPmaTutLE5sIu85UfKMnvOo_9MpiXVi6s"
   credentials_file: "secrets/gestion-de-datos-467614-650ed9dc9f9e.json"
-  requests_sheet: "SOLICITUDES"
+  configurations_sheet: "PRODUCTOS_CONFIGURADOS"
   labels_column: "ARCHIVO_PUNTOS"
   labels_directory: "./utils/labels"
   # labels_folder_id: "ID de carpeta de Drive si AppSheet usa otra carpeta base"
