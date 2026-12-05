@@ -9,6 +9,10 @@ import numpy as np
 
 RGBArray = np.ndarray
 _PROJECT_ROOT = Path(__file__).resolve().parents[4]
+from goes_service.products.common.ir_palette import (
+    IR_REFERENCE_CHANNELS, IR_REFERENCE_CPT, IR_REFERENCE_RANGE_C,
+)
+
 _DEFAULT_CPT = Path("assets/colortables/IR4AVHRR6.cpt")
 _VISIBLE_CPT = Path("assets/legacy/Colortables/Square Root Visible Enhancement.cpt")
 _VISIBLE_CHANNELS = frozenset({1, 2, 3, 4, 5, 6})
@@ -58,6 +62,8 @@ def _default_cpt_for(config: Mapping[str, Any]) -> Path:
         return _BAND07_CPT
     if channel in _WATER_VAPOR_CHANNELS:
         return _WATER_VAPOR_CPT
+    if channel in IR_REFERENCE_CHANNELS:
+        return IR_REFERENCE_CPT
     return _DEFAULT_CPT
 
 
@@ -208,8 +214,9 @@ def enhance_ir_cpt(
         )
 
     temperature_c = temperature_k - np.float32(273.15)
-    minimum_c = float(settings.get("temperature_min_c", -103.0))
-    maximum_c = float(settings.get("temperature_max_c", 84.0))
+    defaults = IR_REFERENCE_RANGE_C if _configured_channel(settings) in IR_REFERENCE_CHANNELS else (-103.0, 84.0)
+    minimum_c = float(settings.get("temperature_min_c", defaults[0]))
+    maximum_c = float(settings.get("temperature_max_c", defaults[1]))
     return apply_cpt(
         temperature_c,
         cpt_path,
