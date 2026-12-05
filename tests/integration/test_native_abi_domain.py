@@ -117,6 +117,6 @@ def test_configured_domain_can_supply_multiple_product_details(tmp_path, monkeyp
     assert [(row["request_id"], row["product"]["id"]) for row in products] == [
         ("D1", "GOES_CH09"), ("D2", "GOES_CH10"), ("LEGACY", "GOES_CH15"),
     ]
-    assert products[0]["domain"]["id"] == "28b22c72"
+    assert {row["domain"]["id"] for row in products} == {"PERU"}
     assert products[0]["animation_frames"] == 11
     assert products[0]["labels_attachment"] == "files/points.ini"
