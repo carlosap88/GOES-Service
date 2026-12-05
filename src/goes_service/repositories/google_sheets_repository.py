@@ -124,6 +124,7 @@ class GoogleSheetsRepository:
         for row in domains_by_id.values():
             name = self._text(row.get("NOMBRE")).upper()
             domain_names[name] = domain_names.get(name, 0) + 1
+
         domain_keys = {key.upper() for key in domains_by_id}
 
         products_by_id = {
@@ -167,13 +168,11 @@ class GoogleSheetsRepository:
             if not self._as_bool(product.get("ACTIVO", product.get("ESTADO"))):
                 continue
 
-            key = self._text(domain.get("DOMINIO_ID"))
             name = self._text(domain.get("NOMBRE")).upper()
             if (
-                re.fullmatch(r"[0-9a-fA-F]{8}", key)
-                and re.fullmatch(r"[A-Z][A-Z0-9_-]*", name)
+                re.fullmatch(r"[A-Z][A-Z0-9_-]*", name)
                 and domain_names[name] == 1
-                and name not in domain_keys
+                and (name not in domain_keys or name == self._text(domain.get("DOMINIO_ID")).upper())
             ):
                 domain = dict(domain, DOMINIO_ID=name)
 
