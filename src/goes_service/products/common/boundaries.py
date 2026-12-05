@@ -253,7 +253,7 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
     return LinearSegmentedColormap.from_list(
         path.stem,
         list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist())),
-        N=256,
+        N=2048 if path.name == IR_REFERENCE_CPT.name else 256,
     )
 
 
