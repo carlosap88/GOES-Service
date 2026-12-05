@@ -136,7 +136,7 @@ def _reflective_image(
     channel: int,
     config: Mapping[str, Any],
 ) -> Image.Image:
-    """Realza ABI C01-C06 con Square Root Visible Enhancement.cpt."""
+    """Realza ABI C01-C06 con su paleta CIRA."""
     settings = dict(config)
     settings.setdefault("channel", channel)
     rgb = enhance_reflective_cpt(reflectance, settings)
@@ -256,7 +256,7 @@ class SingleChannelProduct(BaseProduct):
             image, scan, title, source_id,
             footer=(
                 lambda frame, box: apply_raster_colorbar(frame, self.project_root, config, logo_box=box)
-            ) if domain is not None else None,
+            ),
         )
         _atomic_save(output, image)
         if write_latest:
