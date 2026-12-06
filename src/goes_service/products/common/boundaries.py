@@ -338,8 +338,10 @@ def apply_raster_colorbar(
     ticks = ticks[(ticks >= value_min) & (ticks <= value_max)]
 
     width, height = image.size
-    label_size = float(np.clip(min(width, height) / 75.0, 9.0, 16.0))
-    bar_height = max(32, round(label_size * 3.0))
+    # Match the header's width-based scaling. Matplotlib uses points at 100 dpi.
+    label_pixels = max(10.0, width * 0.014)
+    label_size = label_pixels * 72 / 100
+    bar_height = max(32, round(width * 0.038))
     left, right = 0.0, 1.0
 
     alt_legend = _product_id(config) in _BAND09_ALT_IDS
@@ -400,7 +402,7 @@ def apply_raster_colorbar(
             ha="right",
             va="center",
             color=label_color,
-            fontsize=label_size,
+            fontsize=label_size * 0.75,
         )
         for tick, label in zip(colorbar.get_ticks(), colorbar.ax.get_xticklabels()):
             position = float(norm(tick))
