@@ -89,9 +89,10 @@ LEGENDS = {
         ("#8b8abb", "Cirros delgados"), ("#202b43", "Agua, inundaciones o bosques"),
     ),
     "overshooting_tops_rgb": (
-        ("#e3a1bd", "Nubes altas de hielo"), ("#f5efea", "Nubes muy altas y gruesas"),
-        ("#ad6c57", "Nubes medias"), ("#794e31", "Aire cálido menos húmedo"),
-        ("#254850", "Aire cálido más húmedo"), ("#9e3a24", "Chorro o aire seco en altura"),
+        ("#ea87b8", "Nubes altas de hielo"), ("#fff9ff", "Nubes muy altas y gruesas de hielo"),
+        ("#bd2635/#ca8767", "Nubes medias"), ("#521f20", "Aire cálido menos húmedo"),
+        ("#232544/#243512", "Aire cálido más húmedo"),
+        ("#81012c", "Chorro / VP / deformación / aire seco en altura"),
     ),
 }
 
@@ -136,8 +137,12 @@ def add_rgb_legend(image: Image.Image, product: str) -> Image.Image:
     for row, height in zip(rows, heights):
         for column, (color, lines) in enumerate(row):
             x = padding + column * cell_width
-            draw.rectangle((x, y + 1, x + swatch - 1, y + max(4, round(size * 0.7))),
-                           fill=color, outline="#6b6b6b")
+            colors = color.split("/")
+            for index, shade in enumerate(colors):
+                left = x + index * swatch // len(colors)
+                right = x + (index + 1) * swatch // len(colors) - 1
+                draw.rectangle((left, y + 1, right, y + max(4, round(size * 0.7))),
+                               fill=shade, outline="#6b6b6b")
             for index, line in enumerate(lines):
                 draw.text((x + swatch + gap, y + index * line_height), line,
                           fill="white", font=font, anchor="lt")

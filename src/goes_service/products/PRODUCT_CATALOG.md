@@ -31,6 +31,8 @@ Agregue el `PRODUCTO_ID` exacto a `CATALOGO_PRODUCTOS` bajo la fuente GOES y as�
 
 Las recetas adaptan las [guías CIRA/NOAA](https://rammb.cira.colostate.edu/training/rmtc/QuickGuides.html) y las [tablas de RAMSDIS](https://ramsdis.cira.colostate.edu/ramsdis/about.html). Tipos de nube y nieve levantada usan los rangos ABI de [Satpy/AWIPS](https://github.com/pytroll/satpy/blob/main/satpy/etc/enhancements/abi.yaml). La apariencia final también depende del remuestreo, la navegación, la iluminación y las capas cartográficas.
 
+Topes convectivos tropicales usa el escalado lineal de la [receta EUMeTrain para SEVIRI](https://eumetrain.org/sites/default/files/2022-10/RGB_recipes.pdf#page=20) con sus equivalentes ABI B08, B12 y B13.
+
 ## Pendientes
 
 | Familia | Trabajo pendiente |

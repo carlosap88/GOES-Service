@@ -77,3 +77,11 @@ def test_product_legend_appends_black_footer(tmp_path, name, width):
     footer = decorated.crop((0, 600, width, decorated.height))
     assert footer.getpixel((0, 0)) == (0, 0, 0)
     assert footer.getbbox() is not None
+
+
+def test_overshooting_tops_matches_linear_eumetrain_recipe():
+    bands = {8: np.array([[243.0, 216.5, 190.0]]),
+             12: np.array([[238.0, 224.0, 210.0]]),
+             13: np.array([[268.0, 226.5, 185.0]])}
+    rgb = product.compose_rgb(bands, RGB_RECIPES["overshooting_tops_rgb"])
+    np.testing.assert_allclose(rgb[0], [[0, 0, 0], [0.5, 0.5, 0.5], [1, 1, 1]])
