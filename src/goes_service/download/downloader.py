@@ -79,7 +79,7 @@ class Downloader:
             self.logger,
         )
 
-    def run(self) -> int:
+    def run(self, *, at: datetime | None = None) -> int:
         """
         Ejecuta el proceso completo de descarga.
 
@@ -93,7 +93,7 @@ class Downloader:
             return 0
 
         try:
-            return self._run_locked()
+            return self._run_locked(at)
 
         except KeyboardInterrupt:
             return 130
@@ -107,7 +107,7 @@ class Downloader:
         finally:
             self.lock.release()
 
-    def _run_locked(self) -> int:
+    def _run_locked(self, at: datetime | None = None) -> int:
         """
         Ejecuta el flujo principal mientras el bloqueo está adquirido.
 
@@ -115,11 +115,14 @@ class Downloader:
         y del control general de excepciones.
         """
 
-        reference_time = datetime.now(timezone.utc)
+        reference_time = at if at is not None else datetime.now(timezone.utc)
 
         self._log_start()
 
-        satellite, scans = self._discover_scans(reference_time)
+        satellite, scans = (
+            self._discover_scans(reference_time) if at is None
+            else self.scan_finder.select_available_satellite(reference_time, historical=True)
+        )
 
         if satellite is None or not scans:
             self.logger.error(
