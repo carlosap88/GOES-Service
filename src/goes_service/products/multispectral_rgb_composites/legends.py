@@ -103,19 +103,16 @@ def add_rgb_legend(image: Image.Image, product: str) -> Image.Image:
 
     width = image.width
     entries = LEGENDS[product]
-    size = max(8, min(48, round(width * 0.014)))
+    columns = (len(entries) + 1) // 2
+    nominal_size = max(8, min(48, round(width * 0.014)))
+    padding = min(max(4, round(nominal_size * 0.75)), max(2, width // (8 * columns)))
+    cell_width = (width - padding) // columns
+    size = min(nominal_size, max(7, cell_width // 3))
     font_path = Path(get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
     font = ImageFont.truetype(str(font_path), size=size)
-    padding = max(4, round(size * 0.75))
-    swatch = round(size * 1.8)
-    gap = max(4, size // 2)
+    swatch = min(round(size * 1.8), max(4, cell_width // 4))
+    gap = max(2, size // 2)
     line_height = round(size * 1.3)
-
-    longest = max(font.getlength(label) for _, label in entries)
-    preferred = max(1, (len(entries) + 1) // 2)
-    column_target = swatch + gap + min(longest, size * 15) + padding
-    columns = min(4, preferred, max(1, int((width - padding) / column_target)))
-    cell_width = (width - padding) // columns
     text_width = cell_width - swatch - gap - padding
     rows = []
     for start in range(0, len(entries), columns):

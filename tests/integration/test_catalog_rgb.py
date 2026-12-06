@@ -66,8 +66,19 @@ def test_catalog_registers_and_renders_each_product(tmp_path, monkeypatch, name)
 
 @pytest.mark.parametrize("name", RGB_RECIPES)
 @pytest.mark.parametrize("width", [1000, 160])
-def test_product_legend_appends_black_footer(tmp_path, name, width):
-    from PIL import ImageChops
+def test_product_legend_appends_black_footer(tmp_path, monkeypatch, name, width):
+    from PIL import ImageChops, ImageDraw
+
+    from goes_service.products.multispectral_rgb_composites.legends import LEGENDS
+
+    positions = []
+    rectangle = ImageDraw.ImageDraw.rectangle
+
+    def record_swatch(draw, xy, fill=None, outline=None, width=1):
+        positions.append((xy[0], xy[1], fill))
+        return rectangle(draw, xy, fill, outline, width)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "rectangle", record_swatch)
 
     plugin = ProductRegistry(tmp_path, tmp_path).create(name)
     base = Image.new("RGB", (width, 600), (90, 100, 110))
@@ -77,6 +88,17 @@ def test_product_legend_appends_black_footer(tmp_path, name, width):
     footer = decorated.crop((0, 600, width, decorated.height))
     assert footer.getpixel((0, 0)) == (0, 0, 0)
     assert footer.getbbox() is not None
+    entries = LEGENDS[name]
+    assert [fill for _, _, fill in positions] == [
+        shade for colors, _ in entries for shade in colors.split("/")
+    ]
+    assert len({y for _, y, _ in positions}) == 2
+    first_y = positions[0][1]
+    columns = (len(entries) + 1) // 2
+    assert sum(y == first_y for _, y, _ in positions) == sum(
+        len(colors.split("/")) for colors, _ in entries[:columns]
+    )
+    assert columns <= (5 if len(entries) > 8 else 4)
 
 
 def test_overshooting_tops_matches_linear_eumetrain_recipe():
