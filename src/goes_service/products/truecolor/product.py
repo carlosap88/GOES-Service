@@ -129,6 +129,9 @@ class TrueColorProduct(BaseProduct):
     """Producto TrueColor ABI basado en C01, C02 y C03."""
 
     name = "truecolor"
+    product_id = "GOES_TRUECOLOR"
+    title = "RGB TRUE COLOR"
+    required_channels = (1, 2, 3)
 
     def __init__(
         self,
@@ -148,18 +151,18 @@ class TrueColorProduct(BaseProduct):
         started = time.monotonic()
         result_name = str(config.get("_product_name", self.name)).strip()
         files = _files_by_channel(scan)
-        missing = [channel for channel in (1, 2, 3) if channel not in files]
+        missing = [channel for channel in self.required_channels if channel not in files]
         if missing:
             available = ", ".join(f"C{channel:02d}" for channel in sorted(files)) or "ninguno"
             raise MissingProductInputError(
-                "TrueColor requiere C01, C02 y C03; "
+                f"{self.title} requiere las bandas {self.required_channels}; "
                 f"faltan: {', '.join(f'C{channel:02d}' for channel in missing)}. "
                 f"Canales disponibles: {available}."
             )
 
         product_id = _safe_component(
-            config.get("product_id") or config.get("_product_id") or "GOES_TRUECOLOR",
-            "GOES_TRUECOLOR",
+            config.get("product_id") or config.get("_product_id") or self.product_id,
+            self.product_id,
         )
         domain_id = _domain_id(config)
         source_id = _source_id(config, scan, files[2])
@@ -180,7 +183,7 @@ class TrueColorProduct(BaseProduct):
                 scan.scan_id,
                 RunStatus.SKIPPED,
                 outputs,
-                "dry-run: TrueColor no generado",
+                f"dry-run: {self.title} no generado",
                 time.monotonic() - started,
             )
 
@@ -194,19 +197,7 @@ class TrueColorProduct(BaseProduct):
             raise ValueError("resolution debe ser mayor que cero.")
 
         projection = read_projection(files[2])
-        ch01 = remap_band(files[1], domain, resolution, projection)
-        ch02 = remap_band(files[2], domain, resolution, projection)
-        ch03 = remap_band(files[3], domain, resolution, projection)
-
-        rgb = compose_truecolor(
-            ch01=ch01,
-            ch02=ch02,
-            ch03=ch03,
-            domain=domain,
-            observation_time=observation_time,
-            projection=projection,
-            config=config,
-        )
+        rgb = self._compose(files, domain, resolution, observation_time, projection, config)
         data = np.asarray(rgb, dtype=np.float32)
         if data.ndim != 3 or data.shape[2] != 3:
             raise ValueError(f"TrueColor produjo una matriz inválida: {data.shape}")
@@ -214,7 +205,7 @@ class TrueColorProduct(BaseProduct):
         pixels = np.rint(np.clip(data, 0.0, 1.0) * 255.0).astype(np.uint8)
         image = Image.fromarray(pixels, mode="RGB")
         image = apply_boundaries(image, domain, self.project_root, config)
-        image = add_product_header(image, scan, "RGB TRUE COLOR", source_id)
+        image = add_product_header(image, scan, self.title, source_id)
 
         _atomic_save(output, image)
         if write_latest:
@@ -226,8 +217,19 @@ class TrueColorProduct(BaseProduct):
             RunStatus.SUCCEEDED,
             outputs,
             (
-                f"TrueColor generado en {domain_id}/{source_id}/{product_id}; "
+                f"{self.title} generado en {domain_id}/{source_id}/{product_id}; "
                 f"{output.name} generado"
             ),
             time.monotonic() - started,
+        )
+
+    def _compose(self, files, domain, resolution, observation_time, projection, config):
+        return compose_truecolor(
+            ch01=remap_band(files[1], domain, resolution, projection),
+            ch02=remap_band(files[2], domain, resolution, projection),
+            ch03=remap_band(files[3], domain, resolution, projection),
+            domain=domain,
+            observation_time=observation_time,
+            projection=projection,
+            config=config,
         )
