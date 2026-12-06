@@ -168,7 +168,7 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
         history_minutes=None,
         max_frames=10,
         fps=int(options.get("fps", 4)),
-        max_dimension=int(options.get("max_dimension", 1280)),
+        max_dimension=int(options.get("max_dimension", 1600)),
     )
     return MediaPublication(source, destination, publisher, animator)
 
