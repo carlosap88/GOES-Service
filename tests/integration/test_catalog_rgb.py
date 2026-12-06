@@ -62,3 +62,18 @@ def test_catalog_registers_and_renders_each_product(tmp_path, monkeypatch, name)
         with pytest.raises(RecoverableProductError, match="iluminación incompatible"):
             plugin._compose(dict(zip(plugin.required_channels, files)), [-80, -18, -68, -1],
                             2.0, timestamp.replace(hour=5), files[0], config)
+
+
+@pytest.mark.parametrize("name", RGB_RECIPES)
+def test_product_legend_is_confined_to_bottom_right(tmp_path, name):
+    from PIL import ImageChops
+
+    plugin = ProductRegistry(tmp_path, tmp_path).create(name)
+    base = Image.new("RGB", (1000, 600), (90, 100, 110))
+    decorated = plugin._decorate(base, {})
+    bounds = ImageChops.difference(base, decorated).getbbox()
+    assert decorated.size == base.size
+    assert bounds is not None
+    left, top, right, bottom = bounds
+    assert left >= 500 and top >= 300
+    assert right == 993 and bottom == 593

@@ -27,7 +27,7 @@
 | GOES_DAY_CLOUD_CONVECTION | Nubes convectivas | 02, 13 | Día |
 | GOES_OVERSHOOTING_TOPS_RGB | Topes convectivos tropicales | 08, 12, 13 | Día y noche |
 
-Agregue el `PRODUCTO_ID` exacto a `CATALOGO_PRODUCTOS` bajo la fuente GOES y asígnelo al dominio geográfico en AppSheet. Los RGB se ejecutan por asignación y utilizan el flujo existente de PNG, etiquetas, publicación y animación. Los dominios en proyección nativa ABI quedan pendientes para estos RGB. Los productos exclusivos de día o de noche omiten la escena cuando todo el dominio queda fuera de la iluminación aplicable.
+Agregue el `PRODUCTO_ID` exacto a `CATALOGO_PRODUCTOS` bajo la fuente GOES y asígnelo al dominio geográfico en AppSheet. Los RGB se ejecutan por asignación y utilizan el flujo existente de PNG, etiquetas, publicación y animación. Los PNG incluyen una leyenda breve de interpretación en la esquina inferior derecha. Los dominios en proyección nativa ABI quedan pendientes para estos RGB. Los productos exclusivos de día o de noche omiten la escena cuando todo el dominio queda fuera de la iluminación aplicable.
 
 Las recetas adaptan las [guías CIRA/NOAA](https://rammb.cira.colostate.edu/training/rmtc/QuickGuides.html) y las [tablas de RAMSDIS](https://ramsdis.cira.colostate.edu/ramsdis/about.html). Tipos de nube y nieve levantada usan los rangos ABI de [Satpy/AWIPS](https://github.com/pytroll/satpy/blob/main/satpy/etc/enhancements/abi.yaml). La apariencia final también depende del remuestreo, la navegación, la iluminación y las capas cartográficas.
 

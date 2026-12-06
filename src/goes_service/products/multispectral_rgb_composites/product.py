@@ -10,6 +10,7 @@ from goes_service.domain.exceptions import RecoverableProductError
 from ..common.remap import read_projection, remap_brightness_temperature, remap_reflectance
 from ..truecolor.product import TrueColorProduct
 from .catalog import Recipe, RGB_RECIPES
+from .legends import add_rgb_legend
 
 
 def compose_rgb(bands: dict[int, np.ndarray], recipe: Recipe) -> np.ndarray:
@@ -55,6 +56,9 @@ class CatalogRgbProduct(TrueColorProduct):
         self.product_id = f"GOES_{name.upper()}"
         self.required_channels = self.recipe.channels
         self.reference_channel = self.required_channels[0]
+
+    def _decorate(self, image, config):
+        return add_rgb_legend(image, self.name)
 
     def _compose(self, files, domain, resolution, observation_time, projection, config):
         bands = {}
