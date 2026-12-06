@@ -27,6 +27,16 @@ def compose_rgb(bands: dict[int, np.ndarray], recipe: Recipe) -> np.ndarray:
     return image
 
 
+def _balance_overshooting_tops_colors(image: np.ndarray) -> None:
+    """Recover shadow detail and soften blue in pink clouds for the DIRMA display."""
+    red, green, blue = np.moveaxis(image, -1, 0)
+    peak = image.max(axis=-1)
+    shadow_weight = np.clip(1.0 - 2.0 * peak, 0.0, 1.0)
+    pink_weight = np.maximum(red - green, 0.0)
+    green += 0.48 * np.sqrt(green) * shadow_weight
+    blue -= 0.35 * pink_weight * np.minimum(red, blue)
+
+
 def _solar_zenith(domain, shape, observation_time):
     west, south, east, north = domain
     height, width = shape
@@ -76,6 +86,7 @@ class CatalogRgbProduct(TrueColorProduct):
                 brightness = image.max(axis=-1, keepdims=True)
                 image[..., 1] **= 6.25
                 image *= brightness ** 0.45
+                _balance_overshooting_tops_colors(image)
             return image
 
         zenith = _solar_zenith(domain, bands[self.reference_channel].shape, observation_time)

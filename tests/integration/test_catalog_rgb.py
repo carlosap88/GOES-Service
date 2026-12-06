@@ -134,8 +134,17 @@ def test_overshooting_tops_display_suppresses_green_cast(tmp_path, monkeypatch):
     rendered = registry.create("overshooting_tops_rgb")._compose(files, None, None, None, None, {})
     np.testing.assert_array_equal(rendered[:, [0, 3]], rgb[:, [0, 3]])
     previous = rgb * rgb.max(axis=-1, keepdims=True) ** 0.45
-    np.testing.assert_allclose(rendered[..., [0, 2]], previous[..., [0, 2]])
-    assert rendered[0, 1, 1] < 0.02
+    np.testing.assert_allclose(rendered[..., 0], previous[..., 0])
+    assert 0.02 < rendered[0, 1, 1] < 0.08
+    assert rendered[0, 2, 2] < previous[0, 2, 2]
     assert rendered[0, 2, 0] > rendered[0, 2, 2] > rendered[0, 2, 1]
     dust = registry.create("dust_eumetsat")._compose(files, None, None, None, None, {})
     np.testing.assert_array_equal(dust, rgb)
+
+
+
+def test_overshooting_tops_display_preserves_neutral_highlights_and_blue_shadows():
+    image = np.array([[[0.0, 0.0, 0.0], [0.98, 0.98, 0.98], [0.0, 0.0, 0.18]]])
+    expected = image.copy()
+    product._balance_overshooting_tops_colors(image)
+    np.testing.assert_array_equal(image, expected)
