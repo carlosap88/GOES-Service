@@ -152,15 +152,10 @@ class GoogleSheetsRepository:
                     domain = matches[0]
             product = products_by_id.get(product_id)
 
-            if domain is None:
-                raise GoogleSheetsRepositoryError(
-                    f"Dominio no encontrado: {domain_id!r}"
-                )
-
-            if product is None:
-                raise GoogleSheetsRepositoryError(
-                    f"Producto no encontrado: {product_id!r}"
-                )
+            if domain is None or product is None:
+                log.warning("Configuración omitida: dominio %r o producto %r sin referencia válida.",
+                            domain_id, product_id)
+                continue
 
             if not self._as_bool(domain.get("ESTADO")):
                 continue

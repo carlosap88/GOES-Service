@@ -149,3 +149,13 @@ def test_keeps_only_last_24_hours_of_managed_downloads(tmp_path):
     assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean(now=now) == (1, 1)
     assert not expired.exists()
     assert all(path.exists() for path in (unmanaged, at_limit, recent, latest))
+
+
+def test_retention_recognizes_satellite_prefixed_done_marker(tmp_path):
+    config = _config(tmp_path, keep=1)
+    older = _netcdf(config, "20262000000000")
+    latest = _netcdf(config, "20262000010000")
+    _done(config, "G19_20262000000000")
+    assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean() == (1, 1)
+    assert not older.exists()
+    assert latest.is_file()

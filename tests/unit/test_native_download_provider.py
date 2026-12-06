@@ -69,3 +69,24 @@ def test_live_download_limits_fetch_to_the_newest_complete_scan(tmp_path):
         assert effective.max_scans_per_run == 1
         assert effective.channels == config.channels
         assert provider.config == config
+
+
+def test_done_marker_does_not_hide_missing_netcdf(tmp_path):
+    from types import SimpleNamespace
+
+    from goes_service.download.downloader import Downloader
+
+    config = default_download_config(tmp_path)
+    scan = SimpleNamespace(satellite=SimpleNamespace(code="G19"), scan_id="20263401100210")
+    ready = tmp_path / "scan.ready"
+    ready.touch()
+    done = config.state_dir / "DONE" / f"G19_{scan.scan_id}.state"
+    done.parent.mkdir(parents=True, exist_ok=True)
+    done.touch()
+    storage = Mock()
+    storage.get_ready_path.return_value = ready
+    storage.scan_is_complete_locally.return_value = False
+    downloader = SimpleNamespace(config=config, storage=storage)
+    assert not Downloader._is_scan_ready(downloader, scan)
+    storage.scan_is_complete_locally.return_value = True
+    assert Downloader._is_scan_ready(downloader, scan)

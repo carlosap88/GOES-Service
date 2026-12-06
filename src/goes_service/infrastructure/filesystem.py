@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-from datetime import datetime
+import logging
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import Iterable
 
 from goes_service.domain.models import Scan
+from goes_service.download.utils import belongs_to_satellite, extract_scan_id, scan_id_to_datetime
+
+log = logging.getLogger(__name__)
 
 _MARKER_RE = re.compile(r"^(?P<satellite>G\d{2})_(?P<scan_id>\d{14})\.ready$")
 _CHANNEL_RE = re.compile(r"C(?P<channel>\d{2})")
@@ -48,13 +52,18 @@ class ReadyScanDiscovery:
             return []
 
         scans: list[Scan] = []
+        files_by_satellite = {}
 
         for marker in sorted(
             p for p in self.ready_dir.glob(self.ready_glob)
             if p.is_file()
         ):
             match = _MARKER_RE.match(marker.name)
-            marker_data = _parse_marker(marker)
+            try:
+                marker_data = _parse_marker(marker)
+            except (OSError, UnicodeError):
+                log.warning("Marcador READY ilegible: %s", marker, exc_info=True)
+                continue
 
             # ---------------------------------------------------------
             # Filtrar por producto (ABI-L1b-RadF, ABI-L2-CMIPF, etc.)
@@ -73,10 +82,12 @@ class ReadyScanDiscovery:
                 or (match.group("scan_id") if match else "")
             )
 
-            if not scan_id:
+            if not re.fullmatch(r"G\d{2}", satellite) or not re.fullmatch(r"\d{14}", scan_id):
+                log.warning("Marcador READY sin identificación ABI válida: %s", marker)
                 continue
-
-            files_by_channel = self._find_files(satellite, scan_id)
+            if satellite not in files_by_satellite:
+                files_by_satellite[satellite] = self._index_files(satellite)
+            files_by_channel = files_by_satellite[satellite].get(scan_id, {})
 
             missing = [
                 channel
@@ -95,6 +106,10 @@ class ReadyScanDiscovery:
                     )
                 except ValueError:
                     observed_at = None
+            if observed_at is None:
+                observed_at = scan_id_to_datetime(scan_id)
+            elif observed_at.tzinfo is None:
+                observed_at = observed_at.replace(tzinfo=timezone.utc)
 
             ordered_files = [
                 files_by_channel[c]
@@ -125,47 +140,33 @@ class ReadyScanDiscovery:
 
         return scans
 
-    def _find_files(self, satellite: str, scan_id: str) -> dict[int, Path]:
-        files: dict[int, Path] = {}
-
-        search_root = (
-            self.input_dir
-            / satellite
-            / self.input_product
-        )
-
-        if not search_root.exists():
-            return files
-
+    def _index_files(self, satellite: str) -> dict[str, dict[int, Path]]:
+        search_root = self.input_dir / satellite / self.input_product
+        indexed: dict[str, dict[int, tuple[int, Path]]] = {}
         for path in search_root.glob(self.scan_glob):
-
-            if not path.is_file():
+            if ".part" in path.name or not belongs_to_satellite(path.name, satellite):
+                continue
+            scan_id = extract_scan_id(path.name)
+            channel = _CHANNEL_RE.search(path.name)
+            if scan_id is None or channel is None or not path.is_file():
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if stat.st_size == 0:
                 continue
 
-            if ".part" in path.name:
-                continue
+            number = int(channel.group("channel"))
+            candidates = indexed.setdefault(scan_id, {})
+            entry = (stat.st_mtime_ns, path)
+            if number not in candidates or entry > candidates[number]:
+                candidates[number] = entry
 
-            if satellite not in path.name:
-                continue
-
-            if scan_id not in path.name:
-                continue
-
-            match = _CHANNEL_RE.search(path.name)
-            if not match:
-                continue
-
-            channel = int(match.group("channel"))
-
-            current = files.get(channel)
-
-            if (
-                current is None
-                or path.stat().st_mtime_ns > current.stat().st_mtime_ns
-            ):
-                files[channel] = path
-
-        return files
+        return {
+            scan_id: {channel: entry[1] for channel, entry in channels.items()}
+            for scan_id, channels in indexed.items()
+        }
 
 
 # Alias kept for imports from 2.0

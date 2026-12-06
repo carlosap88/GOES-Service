@@ -44,7 +44,7 @@ class NetcdfRetentionCleaner:
 
         for scan_id in ordered_scan_ids:
             if cutoff is None:
-                eligible = scan_id not in protected and self._is_processed(scan_id)
+                eligible = scan_id not in protected and self._is_processed(satellite, scan_id)
             else:
                 observed = scan_id_to_datetime(scan_id)
                 eligible = (
@@ -104,8 +104,9 @@ class NetcdfRetentionCleaner:
             and fields.get("product") == self.config.product
         )
 
-    def _is_processed(self, scan_id: str) -> bool:
-        return (self.config.state_dir / "DONE" / f"{scan_id}.state").is_file()
+    def _is_processed(self, satellite: str, scan_id: str) -> bool:
+        done = self.config.state_dir / "DONE"
+        return (done / f"{satellite}_{scan_id}.state").is_file() or (done / f"{scan_id}.state").is_file()
 
     def _remove_empty_directories(self, root: Path) -> None:
         directories = sorted(

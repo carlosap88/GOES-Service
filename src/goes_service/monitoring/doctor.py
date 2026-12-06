@@ -101,6 +101,19 @@ def _check_provider(settings: Settings) -> list[Check]:
         ]
     )
 
+    input_product = str(provider.get("input_product", product)).strip()
+    checks.append(Check("provider:discovery-product", bool(product) and product == input_product,
+                        f"NOAA: {product} | descubrimiento: {input_product}"))
+    if provider.get("strict_complete", True):
+        required = provider.get("required_channels", channels)
+        try:
+            missing = sorted(set(map(int, required)) - set(map(int, channels)))
+        except (TypeError, ValueError):
+            checks.append(Check("provider:discovery-channels", False, "Lista de canales inválida"))
+        else:
+            detail = f"Canales requeridos que NOAA no descargará: {missing}" if missing else "Canales compatibles"
+            checks.append(Check("provider:discovery-channels", not missing, detail))
+
     try:
         import boto3  # noqa: F401
     except ImportError:

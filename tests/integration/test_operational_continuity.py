@@ -324,3 +324,23 @@ def test_cycle_prioritizes_recent_observations_over_pending_backfill(settings):
     assert [row["scan_id"] for row in container.scans.pending_for_products(
         ["rgb@peru"], **kwargs,
     )] == ["older", "recent"]
+
+
+def test_live_cycle_recovers_missing_output_and_ignores_unsupported_product(settings, monkeypatch):
+    create_scan(settings)
+    container = build_container(settings)
+    original_requests = container.request_service.get_active_requests()
+    unsupported = {
+        "request_id": "unfinished", "product": {"id": "GOES_DAY_CLOUD_PHASE_MICROPHYSICS"},
+        "domain": {"id": "PERU"},
+    }
+    monkeypatch.setattr(container.request_service, "get_active_requests",
+                        lambda: [unsupported, *original_requests])
+    runner = Orchestrator(container)
+    first, = runner.run(skip_download=True)[1]
+    assert first.status == RunStatus.SUCCEEDED
+    archive, = first.outputs
+    archive.unlink()
+    repaired, = runner.run(skip_download=True)[1]
+    assert repaired.status == RunStatus.SUCCEEDED
+    assert archive.is_file()

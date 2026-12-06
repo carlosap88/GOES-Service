@@ -161,7 +161,7 @@ def build_container(settings: Settings) -> Container:
         scan_glob=str(provider_config.get("scan_glob", "**/*.nc")),
         required_channels=provider_config.get(
             "required_channels",
-            [1, 2, 3, 4, 5, 6, 7, 9, 13, 15],
+            provider_config.get("channels", [1, 2, 3, 4, 5, 6, 7, 9, 13, 15]),
         ),
         strict_complete=bool(provider_config.get("strict_complete", True)),
         input_product=input_product,

@@ -252,7 +252,7 @@ class RunRepository:
         )
 
     def requeue_missing_outputs(self, scan_ids: list[str], products: list[str]) -> int:
-        """Reabre solo ejecuciones exitosas cuyos archivos históricos ya no existen."""
+        """Reabre ejecuciones exitosas con archivos de salida faltantes o vacíos."""
         reopened = 0
         with self.db.connect() as connection:
             rows = connection.execute(
@@ -267,7 +267,7 @@ class RunRepository:
                     Path(path) for path in json.loads(row["outputs_json"] or "[]")
                     if not Path(path).name.lower().endswith("latest.png")
                 ]
-                if paths and any(not path.is_file() for path in paths):
+                if paths and any(not path.is_file() or path.stat().st_size == 0 for path in paths):
                     cursor = connection.execute(
                         "UPDATE product_runs SET status = 'pending', attempts = 0 "
                         "WHERE scan_id = ? AND product = ? AND status = 'succeeded'",

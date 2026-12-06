@@ -45,7 +45,10 @@ def image_freshness(products, runs, publisher, max_age_minutes: int) -> dict:
             row.update(observed_at=observed_at.isoformat(), age_minutes=round(age, 1))
             if not files or not all(_present(path) for path in files):
                 row["state"] = "missing"
-            elif publisher and not all(_published(publisher, path) for path in files):
+            elif publisher and (
+                publisher.needs_repair(files) if publisher.flat_latest
+                else not all(_published(publisher, path) for path in files)
+            ):
                 row["state"] = "unpublished"
             else:
                 row["state"] = "stale" if age > max_age_minutes else "ok"

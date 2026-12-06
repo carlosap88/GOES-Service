@@ -164,18 +164,19 @@ class ProcessingService:
                 str(request.get("domain", {}).get(key, "")).strip().casefold() for key in ("id", "name")
             }:
                 continue
-            definition = self._product_definition(request)
+            try:
+                definition = self._product_definition(request)
+            except ValueError as exc:
+                log.warning("Configuración %s omitida: %s", request.get("request_id", ""), exc)
+                continue
             external_id = definition["external_id"]
             product_name = definition["product_name"]
             plugin_name = definition["plugin_name"]
             product_config = self.products.get(product_name)
 
-            if product_config is None:
-                raise ValueError(
-                    f"No existe configuración técnica para {product_name!r} en settings.yaml."
-                )
             if not isinstance(product_config, dict):
-                raise ValueError(f"La configuración de {product_name!r} debe ser un mapa.")
+                log.warning("Configuración omitida: %s carece de un mapa técnico en el YAML.", product_name)
+                continue
             if not bool(product_config.get("enabled", False)):
                 log.warning(
                     "La solicitud %s fue omitida porque el producto %s está deshabilitado.",
@@ -187,7 +188,8 @@ class ProcessingService:
             request_domain = request.get("domain", {})
             domain_id = str(request_domain.get("id", "")).strip()
             if not domain_id:
-                raise ValueError("La solicitud activa no tiene DOMINIO_ID.")
+                log.warning("Configuración %s omitida: DOMINIO_ID vacío.", request.get("request_id", ""))
+                continue
             if (
                 str(request_domain.get("projection", "")).strip().upper() == "ABI"
                 and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira"}
@@ -383,10 +385,10 @@ class ProcessingService:
         attempted_media: set[Path] = set()
         labels_cache: dict[str, Path] = {}
         run_names = [execution["run_name"] for execution in executions]
-        if not publish and available_scan_ids:
+        if available_scan_ids:
             reopened = self.run_repo.requeue_missing_outputs(available_scan_ids, run_names)
             if reopened:
-                log.info("Se regenerarán %d productos históricos cuyos archivos faltan.", reopened)
+                log.info("Se regenerarán %d productos con salidas faltantes o vacías.", reopened)
         rows = self.scan_repo.pending_for_products(
             run_names,
             max_attempts=self.max_attempts,
