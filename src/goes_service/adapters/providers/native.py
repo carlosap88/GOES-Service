@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
 from goes_service.download import Downloader
 from goes_service.download.config import DownloadConfig
@@ -21,7 +22,7 @@ class NativeDownloadProvider:
         self.config = config
         self.logger = logger or log
 
-    def fetch(self, *, dry_run: bool = False) -> int:
+    def fetch(self, *, dry_run: bool = False, at: datetime | None = None) -> int:
         if dry_run:
             self.logger.info("Dry-run: descarga NOAA omitida.")
             return 0
@@ -32,12 +33,15 @@ class NativeDownloadProvider:
             list(self.config.channels),
         )
 
-        exit_code = Downloader(
+        downloader = Downloader(
             config=self.config,
             logger=self.logger,
-        ).run()
+        )
+        exit_code = downloader.run() if at is None else downloader.run(at=at)
 
-        if self.config.netcdf_retention_enabled:
+        if at is not None:
+            self.logger.info("Retención NetCDF omitida durante la consulta histórica.")
+        elif self.config.netcdf_retention_enabled:
             deleted_files, cleaned_scans = NetcdfRetentionCleaner(
                 self.config,
                 self.logger,
