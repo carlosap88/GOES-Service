@@ -226,7 +226,7 @@ class SimpleWaterVaporProduct(BaseProduct):
             image = apply_image_overlay(
                 image,
                 self.project_root,
-                {"position": "bottom_right", "width_percent": 24, **overlay_config},
+                {"position": "bottom_right", "width_percent": 30, **overlay_config},
                 default_path=str(_DEFAULT_LEGEND_PATH),
             )
 
