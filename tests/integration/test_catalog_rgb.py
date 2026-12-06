@@ -65,15 +65,15 @@ def test_catalog_registers_and_renders_each_product(tmp_path, monkeypatch, name)
 
 
 @pytest.mark.parametrize("name", RGB_RECIPES)
-def test_product_legend_is_confined_to_bottom_right(tmp_path, name):
+@pytest.mark.parametrize("width", [1000, 160])
+def test_product_legend_appends_black_footer(tmp_path, name, width):
     from PIL import ImageChops
 
     plugin = ProductRegistry(tmp_path, tmp_path).create(name)
-    base = Image.new("RGB", (1000, 600), (90, 100, 110))
+    base = Image.new("RGB", (width, 600), (90, 100, 110))
     decorated = plugin._decorate(base, {})
-    bounds = ImageChops.difference(base, decorated).getbbox()
-    assert decorated.size == base.size
-    assert bounds is not None
-    left, top, right, bottom = bounds
-    assert left >= 500 and top >= 300
-    assert right == 993 and bottom == 593
+    assert decorated.width == width and decorated.height > base.height
+    assert ImageChops.difference(base, decorated.crop((0, 0, width, 600))).getbbox() is None
+    footer = decorated.crop((0, 600, width, decorated.height))
+    assert footer.getpixel((0, 0)) == (0, 0, 0)
+    assert footer.getbbox() is not None

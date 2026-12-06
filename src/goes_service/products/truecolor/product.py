@@ -207,8 +207,8 @@ class TrueColorProduct(BaseProduct):
         pixels = np.rint(np.clip(data, 0.0, 1.0) * 255.0).astype(np.uint8)
         image = Image.fromarray(pixels, mode="RGB")
         image = apply_boundaries(image, domain, self.project_root, config)
-        image = self._decorate(image, config)
         image = add_product_header(image, scan, self.title, source_id)
+        image = self._decorate(image, config)
 
         _atomic_save(output, image)
         if write_latest:
