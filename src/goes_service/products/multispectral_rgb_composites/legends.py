@@ -88,9 +88,9 @@ LEGENDS = {
         ("#8b8abb", "Cirros delgados"), ("#202b43", "Agua, inundaciones o bosques"),
     ),
     "overshooting_tops_rgb": (
-        ("#ea87b8", "Nubes altas de hielo"), ("#fff9ff", "Nubes muy altas y gruesas de hielo"),
+        ("#de86a8", "Nubes altas de hielo"), ("#fff9ff", "Nubes muy altas y gruesas de hielo"),
         ("#bd2635/#ca8767", "Nubes medias"), ("#521f20", "Aire cálido menos húmedo"),
-        ("#232544/#243512", "Aire cálido más húmedo"),
+        ("#000444/#011100", "Aire cálido más húmedo"),
         ("#81012c", "Chorro / VP / deformación / aire seco en altura"),
     ),
 }

@@ -68,7 +68,13 @@ class CatalogRgbProduct(TrueColorProduct):
             bands[channel] = remap(files[channel], domain, resolution, navigation)
 
         if self.recipe.illumination == "any":
-            return compose_rgb(bands, self.recipe)
+            image = compose_rgb(bands, self.recipe)
+            if self.name == "overshooting_tops_rgb":
+                # Deepen the dark background in the reference display while
+                # preserving RGB channel ratios and the brightest cloud tops.
+                brightness = image.max(axis=-1, keepdims=True)
+                image *= brightness ** 0.45
+            return image
 
         zenith = _solar_zenith(domain, bands[self.reference_channel].shape, observation_time)
         day = zenith < 90.0
