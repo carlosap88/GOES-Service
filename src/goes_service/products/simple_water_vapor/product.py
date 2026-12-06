@@ -223,10 +223,15 @@ class SimpleWaterVaporProduct(BaseProduct):
 
         overlay_config = config.get("interpretation_legend", config.get("legend", {}))
         if isinstance(overlay_config, Mapping):
+            overlay_settings = {"position": "bottom_right", "width_percent": 30, **overlay_config}
+            width = float(overlay_settings.get("width_fraction", overlay_settings["width_percent"]))
+            # Migrate the former shipped defaults in copied site configurations.
+            if width in (20, 24, 0.20, 0.24):
+                overlay_settings["width_fraction"] = 0.30
             image = apply_image_overlay(
                 image,
                 self.project_root,
-                {"position": "bottom_right", "width_percent": 30, **overlay_config},
+                overlay_settings,
                 default_path=str(_DEFAULT_LEGEND_PATH),
             )
 
