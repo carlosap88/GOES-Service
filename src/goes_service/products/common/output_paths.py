@@ -14,6 +14,7 @@ _DOMAINS = {
 _PRODUCTS = {
     "GOES_TRUECOLOR": "TrueColor",
     "GOES_GEOCOLOR_CIRA": "GeoColor_CIRA",
+    "GOES_RGB_DIA_NOCHE_DIRMA": "RGB_Dia_Noche_DIRMA",
     "GOES_SIMPLE_WATER_VAPOR": "Simple_Water_Vapor",
     "GOES_BANDS": "Bands",
 }
