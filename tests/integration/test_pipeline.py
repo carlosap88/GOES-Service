@@ -114,3 +114,20 @@ def test_geocolor_retries_timeout_while_reading_tile(monkeypatch):
     image = geocolor_cira._tile("https://slider.cira.colostate.edu/test-timeout.png")
     assert tuple(image[0, 0]) == (30, 80, 120)
     assert [call.kwargs["timeout"] for call in open_url.call_args_list] == [12, 20]
+
+
+def test_dirma_night_composite_separates_cold_clouds_and_low_clouds():
+    import numpy as np
+
+    from goes_service.products.rgb_day_night import RgbDayNightProduct, _night_rgb
+
+    b13 = np.array([[280, 280, 200, 280]], dtype=np.float32)
+    b07 = np.array([[276, 276, 195, np.nan]], dtype=np.float32)
+    land = np.array([[False, True, True, True]])
+    lights = np.full((1, 4, 3), 0.1, dtype=np.float32)
+    rgb = _night_rgb(b07, b13, np.zeros_like(b13), land, lights)
+    np.testing.assert_allclose(rgb[0, 0], [0.55, 0.75, 0.98])
+    assert rgb[0, 1, 2] < rgb[0, 0, 2]
+    np.testing.assert_allclose(rgb[0, 2], 1.0)
+    np.testing.assert_allclose(rgb[0, 3], lights[0, 3])
+    assert RgbDayNightProduct.required_channels == (1, 2, 3, 7, 13)
