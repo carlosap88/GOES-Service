@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from goes_service import __version__
 from goes_service.application.container import build_container
@@ -25,6 +25,16 @@ from goes_service.monitoring.terminal import (
 DEFAULT_CONFIG = "config/settings.yaml"
 
 
+def _observation_time(value: str) -> datetime:
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Use una fecha ISO 8601 con zona horaria.") from exc
+    if instant.tzinfo is None:
+        raise argparse.ArgumentTypeError("Indique zona horaria: -05:00 para Lima o Z para UTC.")
+    return instant.astimezone(timezone.utc)
+
+
 def parser():
     p = argparse.ArgumentParser(prog="goes-service")
     p.add_argument("--config", default=DEFAULT_CONFIG)
@@ -34,7 +44,10 @@ def parser():
         q.add_argument("--dry-run", action="store_true")
         if name == "run":
             q.add_argument("--skip-download", action="store_true")
-            q.add_argument("--latest", action="store_true", help="procesa únicamente el escaneo más reciente disponible")
+            selection = q.add_mutually_exclusive_group()
+            selection.add_argument("--latest", action="store_true", help="procesa únicamente el escaneo más reciente disponible")
+            selection.add_argument("--at", type=_observation_time, help="selecciona la observación más cercana dentro de ±10 minutos")
+            q.add_argument("--domain", help="limita el procesamiento a un dominio activo")
         if name == "process":
             q.add_argument("--limit", type=int, default=100)
             q.add_argument("--latest", action="store_true", help="procesa únicamente el escaneo pendiente más reciente")
@@ -163,10 +176,18 @@ def main(argv=None):
             print_banner("run")
             c.scans.latest_only = args.latest
             started = time.monotonic()
-            scans, results = Orchestrator(c).run(
-                dry_run=args.dry_run,
-                skip_download=args.skip_download,
-            )
+            try:
+                scans, results = Orchestrator(c).run(
+                    dry_run=args.dry_run,
+                    skip_download=args.skip_download,
+                    at=args.at, domain=args.domain,
+                )
+            except ValueError as exc:
+                console.print(str(exc), markup=False)
+                return 2
+            if args.at is not None and not scans:
+                console.print("No se encontró un escaneo completo dentro de ±10 minutos.")
+                return 2
             console.print(
                 f"[cyan]Escaneos evaluados:[/cyan] [bold]{len(scans)}[/bold]"
             )
