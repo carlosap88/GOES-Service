@@ -72,3 +72,15 @@ def test_abi_colorbar_leaves_logo_corner_clear():
     assert result.crop((0, 0, original.width, original.height)).tobytes() == original.tobytes()
     assert result.height > original.height
     assert result.getpixel((0, result.height - 1)) != result.getpixel((result.width - 1, result.height - 1))
+
+
+def test_abi_colorbar_scales_with_image_width():
+    project = Path(__file__).resolve().parents[2]
+    config = {"channel": 13}
+    heights = []
+    for width in (1000, 3000):
+        original = Image.new("RGB", (width, 300), (30, 70, 110))
+        result = boundaries.apply_raster_colorbar(original, project, config)
+        assert result.width == width
+        heights.append(result.height - original.height)
+    assert heights[1] == 3 * heights[0]
