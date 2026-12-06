@@ -417,10 +417,11 @@ class ProcessingService:
 
                 try:
                     log.info(
-                        "Procesando %s en dominio %s para escaneo %s.",
+                        "Procesando %s en dominio %s para escaneo %s | prioridad=%s.",
                         external_id,
                         domain.get("id", ""),
                         scan.scan_id,
+                        request.get("priority", "NORMAL"),
                     )
                     labels_ref = execution["labels_ref"]
                     if labels_ref:
