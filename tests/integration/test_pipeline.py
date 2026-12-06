@@ -59,3 +59,37 @@ def test_requests_order_media_and_empty_as_normal():
         ("05", "URGENTE"), ("03", "ALTA"), ("02", "NORMAL"),
         ("04", "NORMAL"), ("06", "NORMAL"), ("01", "BAJA"),
     ]
+
+
+def test_geocolor_cira_uses_the_scan_timestamp_and_keeps_an_archive(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image
+
+    from goes_service.domain.models import Scan
+    from goes_service.products import geocolor_cira
+    from goes_service.products.registry import ProductRegistry
+
+    urls = []
+
+    def tile(url):
+        urls.append(url)
+        return np.full((678, 678, 3), (30, 80, 120), dtype=np.uint8)
+
+    monkeypatch.setattr(geocolor_cira, "_tile", tile)
+    scan = Scan("20263391800215", Path("unused.nc"), satellite="G19",
+                observed_at=datetime(2026, 12, 5, 18, 0, 21, 500000, tzinfo=timezone.utc))
+    plugin = ProductRegistry(tmp_path, tmp_path).create("geocolor_cira")
+    result = plugin.process(scan, {
+        "_domain": {"id": "LIMA", "left": -77.2, "bottom": -12.25,
+                    "right": -76.8, "top": -11.8, "projection": "EPSG:4326"},
+        "_output_layout": "dirma", "_write_latest": False,
+        "show_boundaries": False, "resolution": 1.5,
+    })
+    assert result.status.value == "succeeded" and len(result.outputs) == 1
+    assert urls and all("/20261205180021/04/" in url for url in urls)
+    assert result.outputs[0].parent == tmp_path / "G19" / "Lima" / "GeoColor_CIRA"
+    with Image.open(result.outputs[0]) as image:
+        assert image.getpixel((image.width // 2, image.height - 1)) == (30, 80, 120)
