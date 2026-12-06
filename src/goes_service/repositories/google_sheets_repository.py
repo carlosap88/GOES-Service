@@ -370,8 +370,8 @@ class GoogleSheetsRepository:
         # Use the angular extent of the geographic grid to bound its longest axis.
         span_degrees = max(domain["top"] - domain["bottom"], domain["right"] - domain["left"])
         km_per_degree = 111.32
-        target_pixels = 2000
-        step_km = 0.25
+        target_pixels = 3000
+        step_km = 0.125
         resolution = math.ceil(span_degrees * km_per_degree / (target_pixels * step_km)) * step_km
         return dict(domain, resolution=resolution)
 
