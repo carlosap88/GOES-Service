@@ -109,9 +109,16 @@ def test_product_legend_appends_black_footer(tmp_path, monkeypatch, name, width)
     assert columns <= (5 if len(entries) > 8 else 4)
 
 
-def test_overshooting_tops_matches_linear_eumetrain_recipe():
-    bands = {8: np.array([[243.0, 216.5, 190.0]]),
-             12: np.array([[238.0, 224.0, 210.0]]),
-             13: np.array([[268.0, 226.5, 185.0]])}
+def test_overshooting_tops_matches_cira_goes_abi_recipe():
+    bands = {8: np.array([[250.0, 243.0, 216.5, 190.0, 180.0, np.nan]]),
+             12: np.array([[240.0, 238.0, 224.0, 210.0, 215.0, 224.0]]),
+             13: np.array([[280.0, 268.0, 226.5, 185.0, 170.0, 226.5]])}
     rgb = product.compose_rgb(bands, RGB_RECIPES["overshooting_tops_rgb"])
-    np.testing.assert_allclose(rgb[0], [[0, 0, 0], [0.5, 0.5, 0.5], [1, 1, 1]])
+    np.testing.assert_allclose(rgb[0], [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0.5, 0.5 ** (1 / 2.5), 0.5],
+        [1, 1, 1],
+        [1, 1, 1],
+        [0, 0, 0],
+    ])

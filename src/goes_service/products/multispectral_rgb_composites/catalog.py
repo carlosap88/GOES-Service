@@ -102,10 +102,10 @@ RGB_RECIPES = {
         Component(2, 0.0, 1.0, 1.7),
         Component(13, 323.0, 203.0),
     ), "day"),
-    # EUMeTrain SEVIRI recipe with equivalent ABI channels and linear scaling.
+    # GOES-ABI recipe from CIRA/RAMSDIS. Green uses the 1/gamma exponent.
     "overshooting_tops_rgb": Recipe("RGB TOPES CONVECTIVOS TROPICALES", (
         Component(8, -25.0, 5.0, subtract=13),
-        Component(12, -30.0, 25.0, subtract=13),
+        Component(12, -30.0, 25.0, gamma=2.5, subtract=13),
         Component(8, 243.0, 190.0),
     )),
 }
