@@ -56,6 +56,21 @@ def _background(path: Path, domain: list[float], shape: tuple[int, int]) -> np.n
         return np.asarray(cropped.convert("RGB"), dtype=np.float32) / 255.0
 
 
+def _day_weight(cosine: np.ndarray) -> np.ndarray:
+    # Retain visible color closer to sunset and blend smoothly into the IR composite.
+    transition = np.clip((cosine - 0.04) / 0.24, 0.0, 1.0)
+    return transition * transition * (3.0 - 2.0 * transition)
+
+
+def _enhance_day_rgb(rgb: np.ndarray) -> np.ndarray:
+    # Lift midtones without moving black and white, then boost chroma around luminance.
+    rgb = np.clip(rgb, 0.0, 1.0)
+    rgb += 0.28 * rgb * (1.0 - rgb)
+    coefficients = np.array((0.2126, 0.7152, 0.0722), dtype=rgb.dtype)
+    luminance = (rgb @ coefficients)[..., None]
+    return np.clip(luminance + 1.25 * (rgb - luminance), 0.0, 1.0)
+
+
 def _night_rgb(b07, b13, latitude, land, lights):
     # GeoColor V2.0: temperature-dependent high clouds and separate land/water fog scaling.
     high_min = 200.0 + np.clip((np.abs(latitude) - 30) / 30, 0, 1) * 20.0
@@ -80,9 +95,10 @@ class RgbDayNightProduct(TrueColorProduct):
         lon, lat = np.meshgrid(np.linspace(west, east, b13.shape[1]), np.linspace(north, south, b13.shape[0]))
         instant = observation_time.astimezone(timezone.utc).replace(tzinfo=None)
         cosine = np.cos(np.deg2rad(astronomy.sun_zenith_angle(instant, lon, lat)))
-        day_weight = np.power(np.clip((cosine - 0.1) / 0.2, 0.0, 1.0), 1.5)[..., None]
+        day_weight = _day_weight(cosine)[..., None]
         if np.all(day_weight == 1):
-            return super()._compose(files, domain, resolution, instant, projection, config)
+            day = super()._compose(files, domain, resolution, instant, projection, config)
+            return _enhance_day_rgb(day)
 
         b07 = remap_brightness_temperature(files[7], domain, resolution, read_projection(files[7]))
         land = contains_xy(_land_geometry(), lon, lat)
@@ -94,4 +110,4 @@ class RgbDayNightProduct(TrueColorProduct):
         if np.all(day_weight == 0):
             return night
         day = super()._compose(files, domain, resolution, instant, projection, config)
-        return day_weight * np.nan_to_num(day) + (1 - day_weight) * np.nan_to_num(night)
+        return day_weight * np.nan_to_num(_enhance_day_rgb(day)) + (1 - day_weight) * np.nan_to_num(night)
