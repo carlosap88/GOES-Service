@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Callable
 
 from .manifest import ManifestProduct
+from .multispectral_rgb_composites.catalog import RGB_RECIPES
 
 
 class ProductRegistry:
@@ -31,7 +32,16 @@ class ProductRegistry:
             "simple_water_vapor": self._build_simple_water_vapor,
             "band09_alt": self._build_band09_alt,
             "bands": self._build_bands,
+            **{name: self._rgb_factory(name) for name in RGB_RECIPES},
         }
+
+    def _rgb_factory(self, name):
+        def build():
+            from .multispectral_rgb_composites.product import CatalogRgbProduct
+
+            return CatalogRgbProduct(self.project_root, self.output_root, name)
+
+        return build
 
     def _build_rgb_day_night(self):
         from .rgb_day_night import RgbDayNightProduct

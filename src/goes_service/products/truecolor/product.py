@@ -132,6 +132,7 @@ class TrueColorProduct(BaseProduct):
     product_id = "GOES_TRUECOLOR"
     title = "RGB TRUE COLOR"
     required_channels = (1, 2, 3)
+    reference_channel = 2
 
     def __init__(
         self,
@@ -165,7 +166,8 @@ class TrueColorProduct(BaseProduct):
             self.product_id,
         )
         domain_id = _domain_id(config)
-        source_id = _source_id(config, scan, files[2])
+        reference_file = files[self.reference_channel]
+        source_id = _source_id(config, scan, reference_file)
         layer = config.get("_label_layer")
         output_id = f"{product_id}__{layer}" if layer else product_id
         output_dir = product_directory(
@@ -196,11 +198,11 @@ class TrueColorProduct(BaseProduct):
         if resolution <= 0:
             raise ValueError("resolution debe ser mayor que cero.")
 
-        projection = read_projection(files[2])
+        projection = read_projection(reference_file)
         rgb = self._compose(files, domain, resolution, observation_time, projection, config)
         data = np.asarray(rgb, dtype=np.float32)
         if data.ndim != 3 or data.shape[2] != 3:
-            raise ValueError(f"TrueColor produjo una matriz inválida: {data.shape}")
+            raise ValueError(f"{self.title} produjo una matriz inválida: {data.shape}")
         data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=0.0)
         pixels = np.rint(np.clip(data, 0.0, 1.0) * 255.0).astype(np.uint8)
         image = Image.fromarray(pixels, mode="RGB")

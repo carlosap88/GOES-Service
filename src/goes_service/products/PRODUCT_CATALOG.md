@@ -1,21 +1,44 @@
-# Catálogo y estructura de productos
+# Catálogo de productos GOES Service
 
-Esta estructura sigue la agrupación científica de la lista de referencia del proyecto.
+## Productos existentes
 
-## Productos implementados
+- `GOES_CH01` a `GOES_CH16` y `GOES_CH09_ALT` para el realce alternativo de B09.
+- `GOES_TRUECOLOR`, `GOES_RGB_DIA_NOCHE_DIRMA` y `GOES_SIMPLE_WATER_VAPOR`, calculados con datos ABI.
+- `GOES_GEOCOLOR_CIRA`, imagen oficial reproyectada desde las teselas de CIRA SLIDER.
+- `GOES_BANDS` y `GOES_MANIFEST`, vistas rápidas y manifiesto técnico.
 
-- `ABI Level 1b / individual_bands`: `GOES_CH01` a `GOES_CH16`.
-- `ABI Level 1b / individual_bands`: `GOES_CH09_ALT` corresponde exactamente a **Band 9: 6.9 µm (Alternate Color Table)**.
-- `multispectral_imagery / truecolor`: `GOES_TRUECOLOR`.
-- `multispectral_rgb_composites / simple_water_vapor`: `GOES_SIMPLE_WATER_VAPOR`.
+## RGB generados a partir de NetCDF ABI
 
-- `bands`: vistas rápidas por canal en escala de grises.
-- `manifest`: manifiesto técnico del escaneo.
+| PRODUCTO_ID | Producto | Bandas ABI | Iluminación |
+| --- | --- | --- | --- |
+| GOES_AIRMASS | Masas de aire | 08, 10, 12, 13 | Día y noche |
+| GOES_DUST_EUMETSAT | Polvo | 11, 13, 14, 15 | Día y noche |
+| GOES_ASH_EUMETSAT | Ceniza volcánica | 11, 13, 14, 15 | Día y noche |
+| GOES_NIGHTTIME_MICROPHYSICS | Microfísica nocturna | 07, 13, 15 | Noche |
+| GOES_DAY_CLOUD_PHASE_DISTINCTION | Fase de nubes | 02, 05, 13 | Día |
+| GOES_DAY_CLOUD_TYPE_RGB | Tipos de nube | 02, 04, 05 | Día |
+| GOES_DAY_LAND_CLOUD | Superficie y nubes | 02, 03, 05 | Día |
+| GOES_DAY_LAND_CLOUD_FIRE | Superficie, nubes e incendios | 02, 03, 06 | Día |
+| GOES_DAY_SNOW_FOG | Nieve y niebla | 03, 05, 07, 13 | Día |
+| GOES_BLOWING_SNOW_RGB | Nieve levantada por el viento | 02, 05, 07, 13 | Día |
+| GOES_FIRE_TEMPERATURE_CIRA | Temperatura de incendios | 05, 06, 07 | Día y noche |
+| GOES_VOLCANIC_EMISSIONS_SO2_RGB | Emisiones volcánicas SO₂ | 09, 10, 11, 13 | Día y noche |
+| GOES_SEVERE_STORMS_RGB | Convección diurna | 02, 05, 07, 08, 10, 13 | Día |
+| GOES_DAY_CLOUD_CONVECTION | Nubes convectivas | 02, 13 | Día |
+| GOES_OVERSHOOTING_TOPS_RGB | Topes convectivos tropicales | 08, 12, 13 | Día y noche |
 
-## Productos planificados
+Agregue el `PRODUCTO_ID` exacto a `CATALOGO_PRODUCTOS` bajo la fuente GOES y asígnelo al dominio geográfico en AppSheet. Los RGB se ejecutan por asignación y utilizan el flujo existente de PNG, etiquetas, publicación y animación. Los dominios en proyección nativa ABI quedan pendientes para estos RGB. Los productos exclusivos de día o de noche omiten la escena cuando todo el dominio queda fuera de la iluminación aplicable.
 
-Las demás carpetas contienen únicamente `.gitkeep`; reservan el lugar del producto sin implementar lógica, registro ni configuración operacional.
+Las recetas adaptan las [guías CIRA/NOAA](https://rammb.cira.colostate.edu/training/rmtc/QuickGuides.html) y las [tablas de RAMSDIS](https://ramsdis.cira.colostate.edu/ramsdis/about.html). Tipos de nube y nieve levantada usan los rangos ABI de [Satpy/AWIPS](https://github.com/pytroll/satpy/blob/main/satpy/etc/enhancements/abi.yaml). La apariencia final también depende del remuestreo, la navegación, la iluminación y las capas cartográficas.
 
-## Regla
+## Pendientes
 
-Crear una carpeta no habilita un producto. Un producto solo se considera implementado cuando dispone de algoritmo, definición, pruebas, configuración y registro explícito.
+| Familia | Trabajo pendiente |
+| --- | --- |
+| GLM | Integrar el catálogo y la adquisición GLM, definir ventanas de acumulación y procesar la densidad de grupos y la energía óptica. |
+| Productos Level 2 | Integrar las fuentes separadas para ACSPO SST y GREMLIN, con sus variables y controles de calidad. |
+| Nubes CLAVR-x | Integrar los archivos de recuperación y validar cada variable, unidades y banderas de calidad. |
+| Microondas | Integrar las fuentes multisensor de TPW y ALPW y los productos de transporte de vapor e imágenes simuladas. |
+| Variantes adicionales ABI | Completar las variantes Geo/DEBRA, ProxyVis, realces de ventana dividida y los demás RGB reservados según su receta o fuente oficial. |
+
+La validación en producción requiere comparar escenas reales de GOES-19 con referencias del mismo escaneo y dominio.

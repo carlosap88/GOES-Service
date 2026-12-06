@@ -1,0 +1,64 @@
+from datetime import datetime, timezone
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from goes_service.application.services import ProcessingService
+from goes_service.domain.exceptions import RecoverableProductError
+from goes_service.domain.models import RunStatus, Scan
+from goes_service.products.multispectral_rgb_composites import product
+from goes_service.products.multispectral_rgb_composites.catalog import RGB_RECIPES
+from goes_service.products.registry import ProductRegistry
+
+
+def test_dust_applies_band_order_gamma_and_missing_data():
+    bands = {band: np.full((1, 2), value, dtype=np.float32) for band, value in {
+        11: 250.0, 13: 274.95, 14: 259.75, 15: 272.90,
+    }.items()}
+    bands[11][0, 1] = np.nan
+    rgb = product.compose_rgb(bands, RGB_RECIPES["dust_eumetsat"])
+    np.testing.assert_allclose(rgb[0, 0], (0.5, 0.5 ** 0.4, 0.5), atol=1e-5)
+    np.testing.assert_array_equal(rgb[0, 1], (0, 0, 0))
+
+
+@pytest.mark.parametrize("name", RGB_RECIPES)
+def test_catalog_registers_and_renders_each_product(tmp_path, monkeypatch, name):
+    external_id = f"GOES_{name.upper()}"
+    definition = ProcessingService._product_definition({"product": {"id": external_id}})
+    plugin = ProductRegistry(tmp_path, tmp_path).create(definition["plugin_name"])
+    timestamp = datetime(2026, 12, 5, 5 if plugin.recipe.illumination == "night" else 18,
+                         tzinfo=timezone.utc)
+    files = [tmp_path / f"OR_ABI-L1b-RadF-M6C{band:02d}_G19_test.nc"
+             for band in plugin.required_channels]
+    scan = Scan("test", tmp_path, satellite="G19", observed_at=timestamp,
+                metadata={"files": files})
+    monkeypatch.setattr("goes_service.products.truecolor.product.read_projection", lambda path: path)
+    monkeypatch.setattr(product, "read_projection", lambda path: path)
+    seen = set()
+
+    def remap(path, domain, resolution, navigation):
+        assert navigation == path
+        band = int(path.name.split("M6C")[1][:2])
+        seen.add(band)
+        return np.full((8, 10), 270.0 if band > 6 else 0.4, dtype=np.float32)
+
+    monkeypatch.setattr(product, "remap_brightness_temperature", remap)
+    monkeypatch.setattr(product, "remap_reflectance", remap)
+    config = {
+        "_domain": {"id": "PERU", "left": -80, "bottom": -18, "right": -68, "top": -1},
+        "_output_layout": "dirma",
+        "show_boundaries": False,
+    }
+    result = plugin.process(scan, config)
+    assert result.status == RunStatus.SUCCEEDED
+    archive, latest = result.outputs
+    assert seen == set(plugin.required_channels)
+    assert archive.parent == tmp_path / "G19" / "PERU" / external_id
+    assert latest.name.endswith("_latest.png")
+    with Image.open(latest) as image:
+        assert image.width == 10
+    if plugin.recipe.illumination == "day":
+        with pytest.raises(RecoverableProductError, match="iluminación incompatible"):
+            plugin._compose(dict(zip(plugin.required_channels, files)), [-80, -18, -68, -1],
+                            2.0, timestamp.replace(hour=5), files[0], config)

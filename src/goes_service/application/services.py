@@ -11,6 +11,7 @@ from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatu
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.monitoring.freshness import image_freshness, log_freshness
 from goes_service.products.common.output_paths import is_latest_image
+from goes_service.products.multispectral_rgb_composites.catalog import RGB_RECIPES
 from goes_service.products.registry import ProductRegistry
 from goes_service.products.single_channel.catalog import (
     get_channel_definition,
@@ -33,6 +34,10 @@ _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
         "plugin_name": "simple_water_vapor",
     },
     "GOES_BANDS": {"product_name": "bands", "plugin_name": "bands"},
+    **{
+        f"GOES_{name.upper()}": {"product_name": name, "plugin_name": name}
+        for name in RGB_RECIPES
+    },
 }
 
 
@@ -71,7 +76,11 @@ class ProcessingService:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
         self.registry = registry
-        self.products = {"geocolor_cira": {"enabled": True}, "rgb_day_night": {"enabled": True}, **products}
+        self.products = {
+            name: {"enabled": True}
+            for name in ("geocolor_cira", "rgb_day_night", *RGB_RECIPES)
+        }
+        self.products.update(products)
         self.markers = markers
         self.request_service = request_service
         self.continue_on_error = continue_on_error
