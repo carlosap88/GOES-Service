@@ -42,3 +42,20 @@ def test_at_selects_a_local_scan_and_limits_the_active_domain(settings, monkeypa
     _, regenerated = runner.run(skip_download=True, at=at, domain="TEST_DOMAIN")
     assert len(regenerated) == 1 and output.is_file()
     assert runner.run(skip_download=True, at=at + timedelta(hours=2)) == ([], [])
+
+
+def test_requests_order_media_and_empty_as_normal():
+    from types import SimpleNamespace
+    from goes_service.services import RequestService
+
+    priorities = [("01", "BAJA"), ("02", "MEDIA"), ("03", "ALTA"),
+                  ("04", None), ("05", "URGENTE"), ("06", "NORMAL")]
+    repository = SimpleNamespace(get_active_requests=lambda: [
+        {"request_id": ident, "priority": priority, "source": "GOES"}
+        for ident, priority in priorities
+    ])
+    ordered = RequestService(repository).get_active_requests()
+    assert [(row["request_id"], row["priority"]) for row in ordered] == [
+        ("05", "URGENTE"), ("03", "ALTA"), ("02", "NORMAL"),
+        ("04", "NORMAL"), ("06", "NORMAL"), ("01", "BAJA"),
+    ]
