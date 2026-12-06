@@ -93,3 +93,24 @@ def test_geocolor_cira_uses_the_scan_timestamp_and_keeps_an_archive(tmp_path, mo
     assert result.outputs[0].parent == tmp_path / "G19" / "Lima" / "GeoColor_CIRA"
     with Image.open(result.outputs[0]) as image:
         assert image.getpixel((image.width // 2, image.height - 1)) == (30, 80, 120)
+
+
+def test_geocolor_retries_timeout_while_reading_tile(monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    from PIL import Image
+
+    from goes_service.products import geocolor_cira
+
+    data = BytesIO()
+    Image.new("RGB", (678, 678), (30, 80, 120)).save(data, format="PNG")
+    first = Mock()
+    first.__enter__ = Mock(return_value=first)
+    first.__exit__ = Mock(return_value=False)
+    first.read.side_effect = TimeoutError("read deadline")
+    open_url = Mock(side_effect=[first, BytesIO(data.getvalue())])
+    monkeypatch.setattr(geocolor_cira, "urlopen", open_url)
+    image = geocolor_cira._tile("https://slider.cira.colostate.edu/test-timeout.png")
+    assert tuple(image[0, 0]) == (30, 80, 120)
+    assert [call.kwargs["timeout"] for call in open_url.call_args_list] == [12, 20]
