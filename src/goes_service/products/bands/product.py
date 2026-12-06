@@ -102,7 +102,7 @@ def _save_gray(
         image = apply_native_labels(image.convert("RGB"), read_projection(source), Path(config["_labels_file"]))
     image = add_product_header(image, scan, f"BANDA C{channel:02d} GRIS")
     temporary = path.with_suffix(path.suffix + ".part")
-    image.save(temporary, format="PNG", optimize=True)
+    image.save(temporary, format="PNG", optimize=True, dpi=(300, 300))
     temporary.replace(path)
 
 
