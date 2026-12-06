@@ -127,7 +127,7 @@ def _resolution(config: Mapping[str, Any]) -> float:
 def _atomic_save(path: Path, image: Image.Image) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".part")
-    image.save(temporary, format="PNG", optimize=True)
+    image.save(temporary, format="PNG", optimize=True, dpi=(300, 300))
     temporary.replace(path)
 
 
