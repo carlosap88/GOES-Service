@@ -211,8 +211,8 @@ def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(sett
             (image,) = inputs
             assert image.is_file() and image.name == "latest.png"
             events.append(f"dropbox:{image.parent.name}")
-            if image.parent.name == "PERU" and events.count("dropbox:PERU") == 1:
-                raise OSError("Dropbox no disponible")
+            failed = image.parent.name == "PERU" and events.count("dropbox:PERU") == 1
+            return {"errors": int(failed)}
 
         def reconcile(self, active, attempted):
             assert active == {("LIMA", "GOES_TRUECOLOR"), ("PERU", "GOES_TRUECOLOR")}
@@ -222,7 +222,7 @@ def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(sett
     monkeypatch.setattr(service.registry, "create", lambda name: Product())
     runner = Orchestrator(container)
     assert [r.status for r in runner.run(skip_download=True)[1]] == [RunStatus.SUCCEEDED] * 2
-    assert events == ["png:LIMA", "dropbox:LIMA", "png:PERU", "dropbox:PERU"]
+    assert events == ["png:LIMA", "dropbox:LIMA", "png:PERU", "dropbox:PERU", "dropbox:PERU"]
     assert runner.run(skip_download=True)[1] == []
     assert events[-2:] == ["dropbox:LIMA", "dropbox:PERU"]
 

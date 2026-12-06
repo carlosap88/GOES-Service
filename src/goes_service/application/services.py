@@ -283,8 +283,9 @@ class ProcessingService:
                     if item.image.is_file() and (not retry or item.image not in attempted)
                 ]
                 if items:
-                    attempted.update(item.image for item in items)
-                    media.publish_flat(items)
+                    report = media.publish_flat(items)
+                    if not report["errors"]:
+                        attempted.update(item.image for item in items)
                 return
             images = {
                 self.publisher.destination_for(path) for path in paths if is_latest_image(path)
@@ -293,8 +294,9 @@ class ProcessingService:
             if retry:
                 images -= attempted
             if images:
-                attempted.update(images)
-                media.publish(images)
+                report = media.publish(images)
+                if not report["errors"]:
+                    attempted.update(images)
         except Exception:
             log.exception("Falló la sincronización con Dropbox. El PNG local se conserva.")
 
@@ -312,6 +314,8 @@ class ProcessingService:
         if self.media_factory is None or self.publisher is None:
             raise ValueError("Habilite el publicador filesystem.")
         media = self.media_factory()
+        if media.publisher is None:
+            raise ValueError("El publicador Dropbox está deshabilitado o no pudo inicializarse. Revise la configuración y el registro.")
         executions = self._executions()
         media.animation_frames = self._animation_frames(executions)
         media.ensure_structure()
