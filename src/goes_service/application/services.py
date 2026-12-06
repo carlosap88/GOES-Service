@@ -367,6 +367,10 @@ class ProcessingService:
         attempted_media: set[Path] = set()
         labels_cache: dict[str, Path] = {}
         run_names = [execution["run_name"] for execution in executions]
+        if not publish and available_scan_ids:
+            reopened = self.run_repo.requeue_missing_outputs(available_scan_ids, run_names)
+            if reopened:
+                log.info("Se regenerarán %d productos históricos cuyos archivos faltan.", reopened)
         rows = self.scan_repo.pending_for_products(
             run_names,
             max_attempts=self.max_attempts,
