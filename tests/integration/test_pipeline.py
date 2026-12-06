@@ -36,4 +36,9 @@ def test_at_selects_a_local_scan_and_limits_the_active_domain(settings, monkeypa
     assert [scan.scan_id for scan in scans] == [existing[0].scan_id]
     assert len(results) == 1 and results[0].status.value == "succeeded"
     assert results[0].product == "goes_manifest@test_domain"
+    output = results[0].outputs[0]
+    assert runner.run(skip_download=True, at=at, domain="TEST_DOMAIN")[1] == []
+    output.unlink()
+    _, regenerated = runner.run(skip_download=True, at=at, domain="TEST_DOMAIN")
+    assert len(regenerated) == 1 and output.is_file()
     assert runner.run(skip_download=True, at=at + timedelta(hours=2)) == ([], [])
