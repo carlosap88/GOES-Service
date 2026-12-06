@@ -145,9 +145,14 @@ class ProcessingService:
             "overrides": {"product_id": external_id},
         }
 
-    def _executions(self) -> list[dict[str, Any]]:
+    def _executions(self, domain: str | None = None) -> list[dict[str, Any]]:
         executions: list[dict[str, Any]] = []
+        target = domain.strip().casefold() if domain else None
         for request in self.request_service.get_active_requests():
+            if target and target not in {
+                str(request.get("domain", {}).get(key, "")).strip().casefold() for key in ("id", "name")
+            }:
+                continue
             definition = self._product_definition(request)
             external_id = definition["external_id"]
             product_name = definition["product_name"]
@@ -168,12 +173,12 @@ class ProcessingService:
                 )
                 continue
 
-            domain = request.get("domain", {})
-            domain_id = str(domain.get("id", "")).strip()
+            request_domain = request.get("domain", {})
+            domain_id = str(request_domain.get("id", "")).strip()
             if not domain_id:
                 raise ValueError("La solicitud activa no tiene DOMINIO_ID.")
             if (
-                str(domain.get("projection", "")).strip().upper() == "ABI"
+                str(request_domain.get("projection", "")).strip().upper() == "ABI"
                 and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands"}
             ):
                 log.warning(
@@ -207,6 +212,8 @@ class ProcessingService:
                     "overrides": definition["overrides"],
                 }
             )
+        if target and not executions:
+            raise ValueError(f"No hay productos activos para el dominio {domain!r}.")
         return executions
 
     def enabled_products(self) -> list[str]:
@@ -310,9 +317,9 @@ class ProcessingService:
                 items[item.image] = item
         return media.publish_flat(items.values())
 
-    def preview(self, scans: list[Scan], limit: int = 100) -> list[ProductResult]:
+    def preview(self, scans: list[Scan], limit: int = 100, *, domain: str | None = None) -> list[ProductResult]:
         results: list[ProductResult] = []
-        executions = self._executions()
+        executions = self._executions(domain)
         for scan in scans[:limit]:
             for execution in executions:
                 run_name = execution["run_name"]
@@ -335,18 +342,20 @@ class ProcessingService:
         dry_run: bool = False,
         limit: int = 100,
         available_scan_ids: list[str] | None = None,
+        domain: str | None = None,
+        publish: bool = True,
     ) -> list[ProductResult]:
         if dry_run:
             return []
 
         results: list[ProductResult] = []
-        executions = self._executions()
+        executions = self._executions(domain)
         if not executions:
             log.info("No existen solicitudes GOES activas.")
             return results
 
         media = None
-        if self.media_factory is not None:
+        if publish and self.media_factory is not None:
             try:
                 media = self.media_factory()
                 media.animation_frames = self._animation_frames(executions)
@@ -394,7 +403,7 @@ class ProcessingService:
                         "_product_id": external_id,
                         "_request_id": request.get("request_id", ""),
                         "_output_layout": self.output_layout,
-                        "_write_latest": not (self.publisher and self.publisher.flat_latest),
+                        "_write_latest": publish and not (self.publisher and self.publisher.flat_latest),
                         "_domain": domain,
                         "domain": domain,
                     }
@@ -417,7 +426,7 @@ class ProcessingService:
                         local["_label_layer"] = execution["label_layer"]
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
-                    if self.publisher and result.status == RunStatus.SUCCEEDED:
+                    if publish and self.publisher and result.status == RunStatus.SUCCEEDED:
                         self.publisher.publish(result.outputs)
                     self.run_repo.save(result)
                     results.append(result)
@@ -490,7 +499,8 @@ class ProcessingService:
                 self.scan_repo.set_status(scan.scan_id, ScanStatus.DONE)
                 self.markers.set(scan.scan_id, "DONE")
 
-        self.restore_publication(executions)
+        if publish:
+            self.restore_publication(executions)
         if media is not None:
             for run_name in dict.fromkeys(run_names):
                 success = self.run_repo.latest_success(run_name)
