@@ -221,17 +221,13 @@ class SimpleWaterVaporProduct(BaseProduct):
         image = Image.fromarray(np.rint(rgb * 255.0).astype(np.uint8), mode="RGB")
         image = apply_boundaries(image, domain, self.project_root, config)
 
-        overlay_config = config.get("legend", {})
-        if isinstance(overlay_config, Mapping) and bool(overlay_config.get("enabled", True)):
-            legend_path = Path(str(overlay_config.get("path", _DEFAULT_LEGEND_PATH)))
-            if not legend_path.is_absolute():
-                legend_path = self.project_root / legend_path
+        overlay_config = config.get("interpretation_legend", config.get("legend", {}))
+        if isinstance(overlay_config, Mapping):
             image = apply_image_overlay(
                 image,
-                legend_path,
-                position=str(overlay_config.get("position", "bottom-right")),
-                margin=int(overlay_config.get("margin", 16)),
-                scale=float(overlay_config.get("scale", 1.08)),
+                self.project_root,
+                {"position": "bottom_right", "width_percent": 23, **overlay_config},
+                default_path=str(_DEFAULT_LEGEND_PATH),
             )
 
         image = add_product_header(image, scan, "RGB SIMPLE WATER VAPOR", source_id)
