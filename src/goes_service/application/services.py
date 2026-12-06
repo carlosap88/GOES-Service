@@ -25,6 +25,7 @@ _BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 
 _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
     "GOES_MANIFEST": {"product_name": "manifest", "plugin_name": "manifest"},
+    "GOES_GEOCOLOR_CIRA": {"product_name": "geocolor_cira", "plugin_name": "geocolor_cira"},
     "GOES_TRUECOLOR": {"product_name": "truecolor", "plugin_name": "truecolor"},
     "GOES_SIMPLE_WATER_VAPOR": {
         "product_name": "simple_water_vapor",
@@ -69,7 +70,7 @@ class ProcessingService:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
         self.registry = registry
-        self.products = products
+        self.products = {"geocolor_cira": {"enabled": True}, **products}
         self.markers = markers
         self.request_service = request_service
         self.continue_on_error = continue_on_error
@@ -179,7 +180,7 @@ class ProcessingService:
                 raise ValueError("La solicitud activa no tiene DOMINIO_ID.")
             if (
                 str(request_domain.get("projection", "")).strip().upper() == "ABI"
-                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands"}
+                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira"}
             ):
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: "
