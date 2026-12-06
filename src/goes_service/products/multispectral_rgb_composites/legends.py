@@ -1,7 +1,6 @@
 """Interpretation keys for GOES ABI RGB imagery, adapted from CIRA/NOAA guides."""
 
 from pathlib import Path
-from textwrap import wrap
 
 from matplotlib import get_data_path
 from PIL import Image, ImageDraw, ImageFont
@@ -104,7 +103,7 @@ def add_rgb_legend(image: Image.Image, product: str) -> Image.Image:
     width = image.width
     entries = LEGENDS[product]
     columns = (len(entries) + 1) // 2
-    nominal_size = max(8, min(48, round(width * 0.014)))
+    nominal_size = max(8, min(48, round(width * 0.012)))
     padding = min(max(4, round(nominal_size * 0.75)), max(2, width // (8 * columns)))
     cell_width = (width - padding) // columns
     size = min(nominal_size, max(7, cell_width // 3))
@@ -114,34 +113,33 @@ def add_rgb_legend(image: Image.Image, product: str) -> Image.Image:
     gap = max(2, size // 2)
     line_height = round(size * 1.3)
     text_width = cell_width - swatch - gap - padding
-    rows = []
-    for start in range(0, len(entries), columns):
-        row = []
-        for color, label in entries[start:start + columns]:
-            limit = len(label)
-            lines = [label]
-            while max(map(font.getlength, lines)) > text_width and limit > 1:
-                limit -= 1
-                lines = wrap(label, width=limit, break_on_hyphens=False)
-            row.append((color, lines))
-        rows.append(row)
-
-    heights = [max(len(lines) for _, lines in row) * line_height for row in rows]
-    result = Image.new("RGB", (width, image.height + 2 * padding + sum(heights)), "black")
+    row_count = (len(entries) + columns - 1) // columns
+    result = Image.new("RGB", (width, image.height + 2 * padding + row_count * line_height), "black")
     result.paste(image, (0, 0))
     draw = ImageDraw.Draw(result)
-    y = image.height + padding
-    for row, height in zip(rows, heights):
-        for column, (color, lines) in enumerate(row):
-            x = padding + column * cell_width
-            colors = color.split("/")
-            for index, shade in enumerate(colors):
-                left = x + index * swatch // len(colors)
-                right = x + (index + 1) * swatch // len(colors) - 1
-                draw.rectangle((left, y + 1, right, y + max(4, round(size * 0.7))),
-                               fill=shade, outline="#6b6b6b")
-            for index, line in enumerate(lines):
-                draw.text((x + swatch + gap, y + index * line_height), line,
-                          fill="white", font=font, anchor="lt")
-        y += height
+    for index, (color, label) in enumerate(entries):
+        row, column = divmod(index, columns)
+        x = padding + column * cell_width
+        y = image.height + padding + row * line_height
+        colors = color.split("/")
+        for segment, shade in enumerate(colors):
+            left = x + segment * swatch // len(colors)
+            right = x + (segment + 1) * swatch // len(colors) - 1
+            draw.rectangle((left, y + 1, right, y + max(4, round(size * 0.7))),
+                           fill=shade, outline="#6b6b6b")
+        _draw_label(result, draw, (x + swatch + gap, y), label, font, text_width)
     return result
+
+
+def _draw_label(image, draw, position, label, font, width):
+    left, _, right, bottom = font.getbbox(label, anchor="lt")
+    if right <= width:
+        draw.text(position, label, fill="white", font=font, anchor="lt")
+        return
+
+    # Preserve a single baseline and the full label in narrow columns.
+    mask = Image.new("L", (right - min(0, left), bottom), 0)
+    ImageDraw.Draw(mask).text((-min(0, left), 0), label, fill=255, font=font, anchor="lt")
+    mask = mask.resize((width, mask.height), Image.Resampling.LANCZOS)
+    x, y = position
+    image.paste("white", (x, y, x + width, y + mask.height), mask)
