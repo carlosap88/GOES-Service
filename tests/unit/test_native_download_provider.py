@@ -30,3 +30,29 @@ def test_fetch_executes_native_downloader(tmp_path):
             logger=logger,
         )
         downloader.return_value.run.assert_called_once_with()
+
+
+def test_historical_discovery_chooses_nearest_complete_scan_across_hours(tmp_path):
+    from dataclasses import replace
+    from datetime import datetime, timezone
+    from goes_service.download.scanner import ScanFinder
+
+    config = replace(default_download_config(tmp_path), channels=(1, 2))
+    s3 = Mock()
+    s3.build_prefix.side_effect = lambda hour: hour.strftime("%H")
+    s3.list_nc_files.side_effect = lambda bucket, hour: [
+        {"Key": f"OR_ABI-L1b-RadF-M6C{channel:02d}_G19_s{scan}_e{scan}_c{scan}.nc"}
+        for scan, channels in (
+            [("20263392355000", (1, 2))] if hour == "23" else [
+                ("20263400000000", (1,)),
+                ("20263400002000", (1, 2)),
+                ("20263400009000", (1, 2)),
+            ]
+        )
+        for channel in channels
+    ]
+    finder = ScanFinder(config, s3, Mock())
+    target = datetime(2026, 12, 6, 0, 1, tzinfo=timezone.utc)
+    _, scans = finder.select_available_satellite(target, historical=True)
+    assert [scan.scan_id for scan in scans] == ["20263400002000"]
+    assert [call.args[1] for call in s3.list_nc_files.call_args_list] == ["23", "00"]
