@@ -1,9 +1,11 @@
 """Official CIRA SLIDER GeoColor imagery on the GOES-19 fixed grid."""
 
+import logging
 from datetime import timezone
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 import cartopy.crs as ccrs
@@ -20,6 +22,8 @@ from .common.labels import apply_native_labels
 from .common.output_paths import latest_filename, product_directory
 from .common.remap import AbiProjection
 
+log = logging.getLogger(__name__)
+
 # Navigation published by SLIDER for GOES-19 Full Disk.
 _TILE = 678
 _HEIGHT = 35786023.0
@@ -33,8 +37,17 @@ _GEOGRAPHIC = ccrs.PlateCarree()
 
 @lru_cache(maxsize=32)
 def _tile(url: str) -> np.ndarray:
-    with urlopen(url, timeout=12) as response:
-        data = response.read(4 * 1024 * 1024 + 1)
+    for attempt, timeout in enumerate((12, 20, 30), start=1):
+        try:
+            with urlopen(url, timeout=timeout) as response:
+                data = response.read(4 * 1024 * 1024 + 1)
+            break
+        except (TimeoutError, ConnectionError, URLError) as exc:
+            if isinstance(exc, HTTPError) and exc.code not in {408, 429, 500, 502, 503, 504}:
+                raise
+            if attempt == 3:
+                raise OSError(f"No se pudo descargar la tesela GeoColor después de 3 intentos: {url}") from exc
+            log.warning("Reintentando tesela GeoColor (%d/3): %s | %s", attempt + 1, url, exc)
     if len(data) > 4 * 1024 * 1024:
         raise OSError("La tesela GeoColor excede el tamaño esperado.")
     with Image.open(BytesIO(data)) as image:
