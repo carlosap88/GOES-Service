@@ -70,9 +70,11 @@ class CatalogRgbProduct(TrueColorProduct):
         if self.recipe.illumination == "any":
             image = compose_rgb(bands, self.recipe)
             if self.name == "overshooting_tops_rgb":
-                # Deepen the dark background in the reference display while
-                # preserving RGB channel ratios and the brightest cloud tops.
+                # Apply the local display enhancement after the documented
+                # composition. Raising the already enhanced green to 6.25
+                # gives an effective exponent of 2.5 on its linear input.
                 brightness = image.max(axis=-1, keepdims=True)
+                image[..., 1] **= 6.25
                 image *= brightness ** 0.45
             return image
 

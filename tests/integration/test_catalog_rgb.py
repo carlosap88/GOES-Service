@@ -124,8 +124,8 @@ def test_overshooting_tops_matches_cira_goes_abi_recipe():
     ])
 
 
-def test_overshooting_tops_display_darkens_shadows_without_shifting_hue(tmp_path, monkeypatch):
-    rgb = np.array([[[0, 0, 0], [0.03, 0.14, 0.2], [0.9, 0.53, 0.69], [1, 1, 1]]])
+def test_overshooting_tops_display_suppresses_green_cast(tmp_path, monkeypatch):
+    rgb = np.array([[[0, 0, 0], [0.0, 0.52, 0.0], [0.83, 0.89, 0.76], [1, 1, 1]]])
     monkeypatch.setattr(product, "compose_rgb", lambda bands, recipe: rgb.copy())
     monkeypatch.setattr(product, "read_projection", lambda path: None)
     monkeypatch.setattr(product, "remap_brightness_temperature", lambda *args: None)
@@ -133,9 +133,9 @@ def test_overshooting_tops_display_darkens_shadows_without_shifting_hue(tmp_path
     files = {band: tmp_path / str(band) for band in (8, 11, 12, 13, 14, 15)}
     rendered = registry.create("overshooting_tops_rgb")._compose(files, None, None, None, None, {})
     np.testing.assert_array_equal(rendered[:, [0, 3]], rgb[:, [0, 3]])
-    np.testing.assert_allclose(rendered[0, 1:3] / rendered[0, 1:3].max(axis=-1, keepdims=True),
-                               rgb[0, 1:3] / rgb[0, 1:3].max(axis=-1, keepdims=True))
-    assert rendered[0, 1].max() < 0.1
-    assert rendered[0, 2].max() > 0.85
+    previous = rgb * rgb.max(axis=-1, keepdims=True) ** 0.45
+    np.testing.assert_allclose(rendered[..., [0, 2]], previous[..., [0, 2]])
+    assert rendered[0, 1, 1] < 0.02
+    assert rendered[0, 2, 0] > rendered[0, 2, 2] > rendered[0, 2, 1]
     dust = registry.create("dust_eumetsat")._compose(files, None, None, None, None, {})
     np.testing.assert_array_equal(dust, rgb)
