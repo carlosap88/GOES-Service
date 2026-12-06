@@ -25,11 +25,17 @@ class ProductRegistry:
         self.factories: dict[str, Callable[[], object]] = {
             "manifest": lambda: ManifestProduct(self.output_root, self.project_root),
             "truecolor": self._build_truecolor,
+            "geocolor_cira": self._build_geocolor_cira,
             "single_channel": self._build_single_channel,
             "simple_water_vapor": self._build_simple_water_vapor,
             "band09_alt": self._build_band09_alt,
             "bands": self._build_bands,
         }
+
+    def _build_geocolor_cira(self):
+        from .geocolor_cira import GeoColorCiraProduct
+
+        return GeoColorCiraProduct(self.project_root, self.output_root)
 
     def _build_truecolor(self):
         from .multispectral_imagery.truecolor import TrueColorProduct
