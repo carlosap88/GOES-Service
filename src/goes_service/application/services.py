@@ -25,6 +25,7 @@ _BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 
 _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
     "GOES_MANIFEST": {"product_name": "manifest", "plugin_name": "manifest"},
+    "GOES_RGB_DIA_NOCHE_DIRMA": {"product_name": "rgb_day_night", "plugin_name": "rgb_day_night"},
     "GOES_GEOCOLOR_CIRA": {"product_name": "geocolor_cira", "plugin_name": "geocolor_cira"},
     "GOES_TRUECOLOR": {"product_name": "truecolor", "plugin_name": "truecolor"},
     "GOES_SIMPLE_WATER_VAPOR": {
@@ -70,7 +71,7 @@ class ProcessingService:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
         self.registry = registry
-        self.products = {"geocolor_cira": {"enabled": True}, **products}
+        self.products = {"geocolor_cira": {"enabled": True}, "rgb_day_night": {"enabled": True}, **products}
         self.markers = markers
         self.request_service = request_service
         self.continue_on_error = continue_on_error
