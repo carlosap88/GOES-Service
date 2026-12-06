@@ -250,6 +250,31 @@ class RunRepository:
             row["status"] not in {"succeeded", "skipped"} and row["attempts"] < max_attempts
         )
 
+    def requeue_missing_outputs(self, scan_ids: list[str], products: list[str]) -> int:
+        """Reabre solo ejecuciones exitosas cuyos archivos históricos ya no existen."""
+        reopened = 0
+        with self.db.connect() as connection:
+            rows = connection.execute(
+                "SELECT scan_id, product, outputs_json FROM product_runs "
+                "WHERE status = 'succeeded' "
+                "AND scan_id IN (SELECT value FROM json_each(?)) "
+                "AND product IN (SELECT value FROM json_each(?))",
+                (json.dumps(scan_ids), json.dumps(products)),
+            ).fetchall()
+            for row in rows:
+                paths = [
+                    Path(path) for path in json.loads(row["outputs_json"] or "[]")
+                    if not Path(path).name.lower().endswith("latest.png")
+                ]
+                if paths and any(not path.is_file() for path in paths):
+                    cursor = connection.execute(
+                        "UPDATE product_runs SET status = 'pending', attempts = 0 "
+                        "WHERE scan_id = ? AND product = ? AND status = 'succeeded'",
+                        (row["scan_id"], row["product"]),
+                    )
+                    reopened += cursor.rowcount
+        return reopened
+
     def has_failed(self, scan_id: str, products: list[str]) -> bool:
         with self.db.connect() as connection:
             return connection.execute(
