@@ -56,3 +56,16 @@ def test_historical_discovery_chooses_nearest_complete_scan_across_hours(tmp_pat
     _, scans = finder.select_available_satellite(target, historical=True)
     assert [scan.scan_id for scan in scans] == ["20263400002000"]
     assert [call.args[1] for call in s3.list_nc_files.call_args_list] == ["23", "00"]
+
+
+def test_live_download_limits_fetch_to_the_newest_complete_scan(tmp_path):
+    config = default_download_config(tmp_path)
+    provider = NativeDownloadProvider(config)
+
+    with patch("goes_service.adapters.providers.native.Downloader") as downloader:
+        downloader.return_value.run.return_value = 0
+        assert provider.fetch(latest_only=True) == 0
+        effective = downloader.call_args.kwargs["config"]
+        assert effective.max_scans_per_run == 1
+        assert effective.channels == config.channels
+        assert provider.config == config

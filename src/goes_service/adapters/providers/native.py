@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime
 
 from goes_service.download import Downloader
@@ -22,7 +23,9 @@ class NativeDownloadProvider:
         self.config = config
         self.logger = logger or log
 
-    def fetch(self, *, dry_run: bool = False, at: datetime | None = None) -> int:
+    def fetch(
+        self, *, dry_run: bool = False, at: datetime | None = None, latest_only: bool = False,
+    ) -> int:
         if dry_run:
             self.logger.info("Dry-run: descarga NOAA omitida.")
             return 0
@@ -33,8 +36,9 @@ class NativeDownloadProvider:
             list(self.config.channels),
         )
 
+        download_config = replace(self.config, max_scans_per_run=1) if latest_only else self.config
         downloader = Downloader(
-            config=self.config,
+            config=download_config,
             logger=self.logger,
         )
         exit_code = downloader.run() if at is None else downloader.run(at=at)

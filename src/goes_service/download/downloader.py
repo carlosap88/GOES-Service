@@ -130,6 +130,11 @@ class Downloader:
             )
             return 1
 
+        self.logger.info(
+            "NOAA | última observación completa=%s",
+            max(scan.scan_datetime for scan in scans).isoformat(),
+        )
+
         (
             total_downloaded,
             total_existing,

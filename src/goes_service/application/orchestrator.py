@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+from goes_service.adapters.providers.native import NativeDownloadProvider
+from goes_service.core.time import utcnow
 
 from .container import Container
 
@@ -20,13 +23,28 @@ class Orchestrator:
             self.c.processing_service.recover()
         if not skip_download:
             try:
-                if at is None:
+                if at is None and isinstance(self.c.provider, NativeDownloadProvider):
+                    self.c.provider.fetch(dry_run=dry_run, latest_only=True)
+                elif at is None:
                     self.c.provider.fetch(dry_run=dry_run)
                 else:
                     self.c.provider.fetch(dry_run=dry_run, at=at)
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run)
+        if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
+            latest = max(
+                (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
+                 for scan in scans if scan.observed_at is not None),
+                default=None,
+            )
+            if latest is None:
+                log.error("GOES | no se descubrieron escaneos locales completos con hora de observación.")
+            else:
+                age = (utcnow() - latest).total_seconds() / 60
+                level = logging.WARNING if age > self.c.processing_service.max_image_age_minutes else logging.INFO
+                log.log(level, "GOES | última observación local completa=%s | edad=%.0f min",
+                        latest.isoformat(), age)
         if at is not None:
             eligible = [
                 scan for scan in scans
