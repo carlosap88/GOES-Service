@@ -19,6 +19,15 @@ class LatestPublication:
     archive: Path
     history: tuple[Path, ...]
 
+    def is_current(self) -> bool:
+        try:
+            archive, image = self.archive.stat(), self.image.stat()
+        except FileNotFoundError:
+            return False
+        return archive.st_size > 0 and (archive.st_size, archive.st_mtime_ns) == (
+            image.st_size, image.st_mtime_ns,
+        )
+
 
 class FilesystemPublisher:
     name = "filesystem"
@@ -76,13 +85,6 @@ class FilesystemPublisher:
         return list(result.values())
 
     @staticmethod
-    def _matches(source: Path, target: Path) -> bool:
-        if not target.is_file():
-            return False
-        a, b = source.stat(), target.stat()
-        return a.st_size > 0 and (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
-
-    @staticmethod
     def _copy(source: Path, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=target.parent, prefix=".publish-", delete=False) as handle:
@@ -98,7 +100,7 @@ class FilesystemPublisher:
     def needs_repair(self, paths: Iterable[Path]) -> bool:
         if self.flat_latest:
             return any(
-                not self._matches(item.archive, item.image) for item in self.latest_publications(paths)
+                not item.is_current() for item in self.latest_publications(paths)
             )
         images = [path for path in paths if path.suffix.lower() == ".png"]
         if not images or not all(path.is_file() and path.stat().st_size > 0 for path in images):
@@ -116,7 +118,7 @@ class FilesystemPublisher:
         if self.flat_latest:
             publications = self.latest_publications(paths)
             for item in publications:
-                if not dry_run and not self._matches(item.archive, item.image):
+                if not dry_run and not item.is_current():
                     self._copy(item.archive, item.image)
             return [item.image for item in publications]
 

@@ -432,3 +432,35 @@ def test_dropbox_prepares_domain_and_animation_folders_without_files():
         "/Dirma_Products/GOES Service/VRAEM/ANIMACIONES",
     ]
     assert api.writes == []
+
+
+def test_dropbox_skips_stale_mirror_and_keeps_newest_observation_on_backfill(tmp_path):
+    from goes_service.adapters.publishers.filesystem import FilesystemPublisher
+    from goes_service.publication.media import MediaPublication
+
+    output = tmp_path / "output"
+    series = output / "PERU" / "GOES19" / "GOES_OVERSHOOTING_TOPS_RGB"
+    series.mkdir(parents=True)
+    older = series / "G19_OVERSHOOTING_TOPS_RGB_20261205T1820Z.png"
+    newer = series / "G19_OVERSHOOTING_TOPS_RGB_20261206T1100Z.png"
+    older.write_bytes(b"older")
+    local = FilesystemPublisher(tmp_path / "published", output, flat_latest=True)
+    local.publish([older])
+    newer.write_bytes(b"newer observation")
+    corrupt = series / "G19_OVERSHOOTING_TOPS_RGB_20261206T1110Z.png"
+    corrupt.touch()
+
+    api = FakeDropbox()
+    media = MediaPublication(
+        local.destination, tmp_path / "cache", dropbox.DropboxPublisher(api), None,
+        animation_frames={("PERU", "GOES_OVERSHOOTING_TOPS_RGB"): 0},
+    )
+    publications = local.latest_publications([older])
+    assert publications[0].archive == newer
+    assert media.publish_flat(publications)["errors"] == 1
+    assert not api.writes
+
+    local.publish([older])
+    assert media.publish_flat(publications)["images"] == 1
+    assert list(api.data.values()) == [newer.read_bytes()]
+    assert media.publish_flat(publications)["unchanged"] == 1

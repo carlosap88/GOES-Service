@@ -112,6 +112,7 @@ class ScanRepository:
         max_attempts: int,
         limit: int = 100,
         available_scan_ids: list[str] | None = None,
+        newest_first: bool = False,
     ):
         """Devuelve escaneos con al menos un producto realmente pendiente.
 
@@ -130,7 +131,7 @@ class ScanRepository:
 
         available = None if available_scan_ids is None else json.dumps(available_scan_ids)
 
-        direction = "DESC" if self.latest_only else "ASC"
+        direction = "DESC" if self.latest_only or newest_first else "ASC"
         effective_limit = 1 if self.latest_only else limit
 
         query = f"""
@@ -151,8 +152,8 @@ class ScanRepository:
                   )
               )
             ORDER BY
-                COALESCE(scans.observed_at, scans.discovered_at) {direction},
-                scans.discovered_at {direction}
+                COALESCE(julianday(scans.observed_at), julianday(scans.discovered_at)) {direction},
+                julianday(scans.discovered_at) {direction}, scans.scan_id {direction}
             LIMIT ?
         """
 

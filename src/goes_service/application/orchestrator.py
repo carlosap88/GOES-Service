@@ -41,7 +41,7 @@ class Orchestrator:
         else:
             results = self.c.processing_service.execute(
                 available_scan_ids=[scan.scan_id for scan in scans],
-                domain=domain, publish=at is None,
+                domain=domain, publish=at is None, newest_first=at is None,
             )
         log.info("Ciclo terminado: %s escaneos, %s resultados", len(scans), len(results))
         return scans, results

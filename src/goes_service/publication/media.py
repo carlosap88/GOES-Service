@@ -109,8 +109,18 @@ class MediaPublication:
         return self._log_report(report)
 
     def publish_flat(self, publications: Iterable[LatestPublication]) -> dict[str, int]:
-        items = [(item.image, item.series, item.history) for item in publications if item.image.is_file()]
-        return self._log_report(_publish_series(items, self.cache, self.publisher, self.animator, self.animation_frames))
+        items = []
+        errors = 0
+        for item in publications:
+            if item.is_current():
+                items.append((item.image, item.series, item.history))
+            else:
+                errors += 1
+                log.warning("Dropbox GOES | copia vigente pendiente para %s | archivo=%s",
+                            item.series, item.archive)
+        report = _publish_series(items, self.cache, self.publisher, self.animator, self.animation_frames)
+        report["errors"] += errors
+        return self._log_report(report)
 
     @staticmethod
     def _log_report(report: dict[str, int]) -> dict[str, int]:

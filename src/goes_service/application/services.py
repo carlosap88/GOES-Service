@@ -280,7 +280,7 @@ class ProcessingService:
             if self.publisher.flat_latest:
                 items = [
                     item for item in self.publisher.latest_publications(paths)
-                    if item.image.is_file() and (not retry or item.image not in attempted)
+                    if not retry or item.image not in attempted
                 ]
                 if items:
                     report = media.publish_flat(items)
@@ -359,6 +359,7 @@ class ProcessingService:
         available_scan_ids: list[str] | None = None,
         domain: str | None = None,
         publish: bool = True,
+        newest_first: bool = False,
     ) -> list[ProductResult]:
         if dry_run:
             return []
@@ -391,6 +392,7 @@ class ProcessingService:
             max_attempts=self.max_attempts,
             limit=limit,
             available_scan_ids=available_scan_ids,
+            newest_first=newest_first,
         )
 
         for row in rows:

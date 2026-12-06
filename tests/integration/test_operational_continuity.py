@@ -301,3 +301,26 @@ def test_flat_publication_keeps_only_named_aliases_and_preserves_domain_historie
     ]
     assert not list(settings.path("output").rglob("*_latest.png"))
     assert len(list(settings.path("output").rglob("*.png"))) == 4
+
+
+def test_cycle_prioritizes_recent_observations_over_pending_backfill(settings):
+    from dataclasses import replace
+
+    create_scan(settings)
+    container = build_container(settings)
+    (scan,) = container.discovery_service.execute()
+    # The two ISO strings sort differently as text because of their time zones.
+    from datetime import timezone
+    recent = replace(scan, scan_id="recent", observed_at=scan.observed_at.astimezone(
+        timezone(timedelta(hours=-5)),
+    ))
+    older = replace(scan, scan_id="older", observed_at=scan.observed_at - timedelta(minutes=10))
+    container.scans.upsert(older)
+    container.scans.upsert(recent)
+    kwargs = {"max_attempts": 3, "available_scan_ids": ["older", "recent"]}
+    assert [row["scan_id"] for row in container.scans.pending_for_products(
+        ["rgb@peru"], **kwargs, newest_first=True,
+    )] == ["recent", "older"]
+    assert [row["scan_id"] for row in container.scans.pending_for_products(
+        ["rgb@peru"], **kwargs,
+    )] == ["older", "recent"]

@@ -24,7 +24,7 @@ def newest_archive(source: Path, directories: tuple[Path, ...]) -> Path:
     for directory in directories:
         for path in directory.glob("*.png"):
             candidate = archive_observation(path)
-            if candidate is None or candidate[0] != series or not path.is_file():
+            if candidate is None or candidate[0] != series or not path.is_file() or path.stat().st_size == 0:
                 continue
             rank = (*candidate[1:], path.name)
             if rank > newest:
