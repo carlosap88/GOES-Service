@@ -53,7 +53,7 @@ class RequestService:
         requests = self._repository.get_active_requests()
 
         goes_requests = [
-            request
+            dict(request, priority=self._priority(request.get("priority")))
             for request in requests
             if self._normalize(request.get("source")) == self._source
         ]
@@ -98,12 +98,17 @@ class RequestService:
         cls,
         request: dict[str, Any],
     ) -> tuple[int, str]:
-        priority = cls._normalize(request.get("priority"))
+        priority = cls._priority(request.get("priority"))
 
         return (
-            cls._PRIORITY_ORDER.get(priority, 99),
+            cls._PRIORITY_ORDER[priority],
             cls._normalize(request.get("request_id")),
         )
+
+    @classmethod
+    def _priority(cls, value: Any) -> str:
+        priority = cls._normalize(value)
+        return priority if priority in cls._PRIORITY_ORDER else "NORMAL"
 
     @staticmethod
     def _normalize(value: Any) -> str:
