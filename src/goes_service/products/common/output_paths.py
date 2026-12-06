@@ -13,6 +13,7 @@ _DOMAINS = {
 }
 _PRODUCTS = {
     "GOES_TRUECOLOR": "TrueColor",
+    "GOES_GEOCOLOR_CIRA": "GeoColor_CIRA",
     "GOES_SIMPLE_WATER_VAPOR": "Simple_Water_Vapor",
     "GOES_BANDS": "Bands",
 }
@@ -94,3 +95,4 @@ def latest_images_by_series(root: Path) -> list[Path]:
 
 def flat_latest_filename(domain: str, satellite: str, product: str) -> str:
     return f"{image_prefix(satellite, product)}_{domain.upper()}_latest.png"
+
