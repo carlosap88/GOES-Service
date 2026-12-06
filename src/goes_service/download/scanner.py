@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from .aws import NoaaS3Client
@@ -51,10 +51,30 @@ class ScanFinder:
         valid.sort(key=lambda scan: scan.scan_datetime)
         return valid[-self.config.max_scans_per_run:]
 
-    def select_available_satellite(self, reference_time: datetime) -> tuple[Satellite | None, list[DownloadScan]]:
+    def select_available_satellite(self, reference_time: datetime, *, historical: bool = False) -> tuple[Satellite | None, list[DownloadScan]]:
         for satellite in self.config.satellites:
             self.logger.info("=" * 75)
             self.logger.info("Evaluando disponibilidad de %s", satellite.name)
+            if historical:
+                margin = timedelta(minutes=10)
+                hours = {
+                    t.replace(minute=0, second=0, microsecond=0)
+                    for t in (reference_time - margin, reference_time, reference_time + margin)
+                }
+                files = [
+                    item for hour in sorted(hours)
+                    for item in self.s3.list_nc_files(satellite.bucket, self.s3.build_prefix(hour))
+                ]
+                required = set(self.config.channels)
+                candidates = []
+                for scan_id, channels in self.group_files_by_scan(files, satellite).items():
+                    instant = scan_id_to_datetime(scan_id)
+                    if instant is not None and abs(instant - reference_time) <= margin and required.issubset(channels):
+                        candidates.append(DownloadScan(satellite, scan_id, instant, channels))
+                if candidates:
+                    closest = min(candidates, key=lambda scan: (abs(scan.scan_datetime - reference_time), scan.scan_datetime))
+                    return satellite, [closest]
+                continue
             files = self.s3.get_satellite_files(satellite, reference_time)
             if not files:
                 continue
