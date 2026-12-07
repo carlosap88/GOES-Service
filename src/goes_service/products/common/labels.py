@@ -22,7 +22,6 @@ class Label:
     offset_x: float
     offset_y: float
     font_size: float
-    color: tuple[int, ...]
     marker: str
     marker_color: tuple[int, ...]
     marker_size: float
@@ -59,7 +58,7 @@ def read_labels(path: Path) -> list[Label]:
                 raise ValueError("marker_type no soportado")
             result.append(Label(
                 text, lon, lat, offset_x, offset_y, size,
-                _color(row.get("color", "gold")), marker,
+                marker,
                 _color(row.get("marker_color", "red")), marker_size,
             ))
         except (TypeError, ValueError) as exc:
@@ -77,6 +76,7 @@ def _draw_points(
     width, height = image.size
     scale = max(1.0, min(3.5, min(width, height) / 750))
     font_path = Path(get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
+    stroke_width = max(2, round(scale * 1.15))
     fonts = {}
     draw = ImageDraw.Draw(image, mode="RGBA")
 
@@ -108,16 +108,16 @@ def _draw_points(
         tx, ty = pixels(point.lon + point.offset_x, point.lat + point.offset_y)
         if not all(isfinite(v) for v in (tx, ty)):
             tx, ty = x, y
-        size = max(8, round(point.font_size * scale)) * 1.05
+        size = max(11, round(point.font_size * scale * 1.4))
         if size not in fonts:
             fonts[size] = ImageFont.truetype(str(font_path), size=size)
         font = fonts[size]
         label_width = font.getlength(point.text)
         # Clamp the text to the map and separate it from its marker.
-        label_x = min(max(1, tx + r + 2), max(1, width - label_width - 2))
+        label_x = min(max(1, tx + r + 2), max(1, width - label_width - stroke_width - 1))
         label_y = min(max(size + 1, ty - r), height - 1)
-        draw.text((label_x, label_y), point.text, font=font, anchor="ls", fill=point.color,
-                  stroke_width=max(1, round(scale * 0.7)), stroke_fill="black")
+        draw.text((label_x, label_y), point.text, font=font, anchor="ls", fill="white",
+                  stroke_width=stroke_width, stroke_fill="black")
     return image
 
 
