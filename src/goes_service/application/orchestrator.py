@@ -23,17 +23,29 @@ class Orchestrator:
         live_cycle = at is None and not skip_download and native_provider
         if not dry_run:
             self.c.processing_service.recover()
+        executions = None
+        options = {}
+        if native_provider:
+            executions = self.c.processing_service._executions(domain)
+            if not executions:
+                log.info("No hay solicitudes GOES activas. Descarga NOAA omitida.")
+                if live_cycle and not dry_run:
+                    self.c.provider.clean_netcdf()
+                return [], []
+            options["channels"] = self.c.processing_service.required_download_channels(
+                executions, self.c.provider.config.channels,
+            )
         if not skip_download:
             try:
                 if live_cycle:
-                    self.c.provider.fetch(dry_run=dry_run, latest_only=True)
+                    self.c.provider.fetch(dry_run=dry_run, latest_only=True, **options)
                 elif at is None:
-                    self.c.provider.fetch(dry_run=dry_run)
+                    self.c.provider.fetch(dry_run=dry_run, **options)
                 else:
-                    self.c.provider.fetch(dry_run=dry_run, at=at)
+                    self.c.provider.fetch(dry_run=dry_run, at=at, **options)
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
-        scans = self.c.discovery_service.execute(persist=not dry_run)
+        scans = self.c.discovery_service.execute(persist=not dry_run, **options)
         if at is None and not dry_run and native_provider:
             latest = max(
                 (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
@@ -57,12 +69,13 @@ class Orchestrator:
             if selected is not None:
                 log.info("Observación solicitada: %s | seleccionada: %s", at.isoformat(), selected.observed_at.isoformat())
         if dry_run:
-            results = self.c.processing_service.preview(scans, domain=domain)
+            results = self.c.processing_service.preview(scans, domain=domain, executions=executions)
         else:
             results = self.c.processing_service.execute(
                 available_scan_ids=[scan.scan_id for scan in scans],
                 domain=domain, publish=at is None, newest_first=at is None,
                 limit=1 if live_cycle else 100,
+                **({"executions": executions} if executions is not None else {}),
             )
         log.info("Ciclo terminado: %s escaneos, %s resultados", len(scans), len(results))
         return scans, results

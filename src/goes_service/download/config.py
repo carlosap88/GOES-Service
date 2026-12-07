@@ -34,6 +34,7 @@ class DownloadConfig:
     netcdf_retention_scans: int = 8
     netcdf_retention_enabled: bool = True
     netcdf_max_age_hours: int | None = None
+    metadata_only: bool = False
 
     @property
     def max_age_minutes(self) -> int:
@@ -44,7 +45,7 @@ class DownloadConfig:
     def validate(self) -> None:
         if not self.product.strip():
             raise ValueError("product no puede estar vacío")
-        if not self.channels:
+        if not self.channels and not self.metadata_only:
             raise ValueError("channels no puede estar vacío")
         if len(set(self.channels)) != len(self.channels):
             raise ValueError("channels contiene valores duplicados")

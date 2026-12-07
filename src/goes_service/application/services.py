@@ -48,8 +48,8 @@ class DiscoveryService:
         self.repo = repo
         self.markers = markers
 
-    def execute(self, *, persist: bool = True) -> list[Scan]:
-        scans = list(self.discovery.discover())
+    def execute(self, *, persist: bool = True, channels=None) -> list[Scan]:
+        scans = list(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
         if persist:
             for scan in scans:
                 state = self.repo.upsert(scan).upper()
@@ -233,6 +233,30 @@ class ProcessingService:
             raise ValueError(f"No hay productos activos para el dominio {domain!r}.")
         return executions
 
+    def required_download_channels(self, executions, configured_channels) -> tuple[int, ...]:
+        channels = set()
+        for item in executions:
+            plugin = item["plugin_name"]
+            config = self.products[item["product_name"]] | item["overrides"]
+            if plugin == "geocolor_cira":
+                continue  # Uses CIRA tiles and only needs the NOAA scan timestamp.
+            if plugin == "single_channel":
+                required = (config["channel"],)
+            elif plugin == "band09_alt":
+                required = (9,)
+            elif plugin == "bands":
+                required = config.get("channels")
+                if required is None:
+                    required = configured_channels
+            elif plugin == "manifest":
+                required = configured_channels
+            else:
+                required = self.registry.create(plugin).required_channels
+            channels.update(int(channel) for channel in required)
+        if not channels.issubset(range(1, 17)):
+            raise ValueError("La solicitud contiene canales ABI fuera del rango 1–16.")
+        return tuple(sorted(channels))
+
     def enabled_products(self) -> list[str]:
         return [execution["run_name"] for execution in self._executions()]
 
@@ -338,9 +362,12 @@ class ProcessingService:
                 items[item.image] = item
         return media.publish_flat(items.values())
 
-    def preview(self, scans: list[Scan], limit: int = 100, *, domain: str | None = None) -> list[ProductResult]:
+    def preview(
+        self, scans: list[Scan], limit: int = 100, *, domain: str | None = None, executions=None,
+    ) -> list[ProductResult]:
         results: list[ProductResult] = []
-        executions = self._executions(domain)
+        if executions is None:
+            executions = self._executions(domain)
         for scan in scans[:limit]:
             for execution in executions:
                 run_name = execution["run_name"]
@@ -366,12 +393,14 @@ class ProcessingService:
         domain: str | None = None,
         publish: bool = True,
         newest_first: bool = False,
+        executions=None,
     ) -> list[ProductResult]:
         if dry_run:
             return []
 
         results: list[ProductResult] = []
-        executions = self._executions(domain)
+        if executions is None:
+            executions = self._executions(domain)
         if not executions:
             log.info("No existen solicitudes GOES activas.")
             return results

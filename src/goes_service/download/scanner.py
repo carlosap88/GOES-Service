@@ -25,7 +25,12 @@ class ScanFinder:
                 continue
             channel = extract_channel(key)
             scan_id = extract_scan_id(key)
-            if channel is None or scan_id is None or channel not in requested:
+            if channel is None or scan_id is None:
+                continue
+            if self.config.metadata_only:
+                scans.setdefault(scan_id, {})
+                continue
+            if channel not in requested:
                 continue
             scan_files = scans.setdefault(scan_id, {})
             previous = scan_files.get(channel)

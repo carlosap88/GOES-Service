@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from goes_service import __version__
 from goes_service.application.container import build_container
+from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.application.orchestrator import Orchestrator
 from goes_service.core.config import load_settings
 from goes_service.core.locking import ProcessLock
@@ -192,9 +193,20 @@ def main(argv=None):
                 f"[cyan]Escaneos evaluados:[/cyan] [bold]{len(scans)}[/bold]"
             )
             return print_processing_summary(results, time.monotonic() - started)
+        discovery_options = {}
+        processing_options = {}
+        if args.command in {"discover", "process"} and isinstance(c.provider, NativeDownloadProvider):
+            executions = c.processing_service._executions()
+            if not executions:
+                console.print("No hay solicitudes GOES activas.")
+                return 0
+            discovery_options["channels"] = c.processing_service.required_download_channels(
+                executions, c.provider.config.channels,
+            )
+            processing_options["executions"] = executions
         if args.command == "discover":
             print_banner("discover")
-            discovered = c.discovery_service.execute(persist=True)
+            discovered = c.discovery_service.execute(persist=True, **discovery_options)
             print_discovery_summary(len(discovered))
             return 0
         if args.command == "process":
@@ -205,10 +217,11 @@ def main(argv=None):
             started = time.monotonic()
             if not args.dry_run:
                 c.processing_service.recover()
-            available = c.discovery_service.execute(persist=False)
+            available = c.discovery_service.execute(persist=False, **discovery_options)
             results = c.processing_service.execute(
                 dry_run=args.dry_run, limit=limit,
                 available_scan_ids=[scan.scan_id for scan in available],
+                **processing_options,
             )
             return print_processing_summary(results, time.monotonic() - started)
         if args.command == "publish":

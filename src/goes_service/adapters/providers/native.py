@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from goes_service.download import Downloader
-from goes_service.download.auxiliary import sync_level2
+from goes_service.download.auxiliary import clean_level2, sync_level2
 from goes_service.download.config import DownloadConfig
 from goes_service.download.retention import NetcdfRetentionCleaner
 
@@ -28,18 +28,23 @@ class NativeDownloadProvider:
 
     def fetch(
         self, *, dry_run: bool = False, at: datetime | None = None, latest_only: bool = False,
+        channels: tuple[int, ...] | None = None,
     ) -> int:
         if dry_run:
             self.logger.info("Dry-run: descarga NOAA omitida.")
             return 0
 
+        download_config = self.config if channels is None else replace(
+            self.config, channels=channels, metadata_only=not channels,
+        )
+        if latest_only:
+            download_config = replace(download_config, max_scans_per_run=1)
         self.logger.info(
             "Iniciando descarga NOAA nativa: producto=%s, canales=%s",
             self.config.product,
-            list(self.config.channels),
+            list(download_config.channels),
         )
 
-        download_config = replace(self.config, max_scans_per_run=1) if latest_only else self.config
         downloader = Downloader(
             config=download_config,
             logger=self.logger,
@@ -55,11 +60,26 @@ class NativeDownloadProvider:
 
         if at is not None:
             self.logger.info("Retención NetCDF omitida durante la consulta histórica.")
-        elif self.config.netcdf_retention_enabled:
+        else:
+            self.clean_netcdf()
+
+        if exit_code:
+            self.logger.warning(
+                "La descarga NOAA terminó con código %d.",
+                exit_code,
+            )
+        else:
+            self.logger.info("Descarga NOAA finalizada correctamente.")
+
+        return exit_code
+
+    def clean_netcdf(self) -> None:
+        if self.config.netcdf_retention_enabled:
             deleted_files, cleaned_scans = NetcdfRetentionCleaner(
                 self.config,
                 self.logger,
             ).clean()
+            deleted_files += clean_level2(self.config, datetime.now(timezone.utc), self.logger)
             self.logger.info(
                 "Retención NetCDF finalizada: límite=%s, escaneos limpiados=%d, "
                 "archivos eliminados=%d.",
@@ -74,13 +94,3 @@ class NativeDownloadProvider:
 
         else:
             self.logger.info("Retención NetCDF desactivada para este almacenamiento.")
-
-        if exit_code:
-            self.logger.warning(
-                "La descarga NOAA terminó con código %d.",
-                exit_code,
-            )
-        else:
-            self.logger.info("Descarga NOAA finalizada correctamente.")
-
-        return exit_code

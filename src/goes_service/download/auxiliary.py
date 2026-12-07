@@ -116,15 +116,30 @@ def sync_level2(
                 continue
             if not _sync_stream(s3, satellite, product, root, start, end, logger):
                 failed = True
-            if not historical and config.netcdf_retention_enabled:
-                cutoff = reference - timedelta(hours=min(config.netcdf_max_age_hours or 24, 24))
-                for path in root.glob("*/*/*/*.nc"):
-                    observed = _observed_at(path.name)
-                    if (observed is not None and observed < cutoff
-                            and not path.is_symlink() and path.resolve().is_relative_to(root)):
-                        try:
-                            path.unlink(missing_ok=True)
-                        except OSError:
-                            logger.exception("No se pudo limpiar %s", path)
-                            failed = True
     return int(failed)
+
+
+def clean_level2(config: DownloadConfig, reference: datetime, logger: logging.Logger) -> int:
+    """Expire managed Level 2 inputs even when background acquisition is disabled."""
+    if not config.netcdf_retention_enabled:
+        return 0
+    cutoff = reference - timedelta(hours=min(config.netcdf_max_age_hours or 24, 24))
+    base = config.input_dir.resolve() / "G19"
+    deleted = 0
+    for product in LEVEL2_PRODUCTS:
+        root = base / product
+        if root.resolve() != root:
+            continue
+        for path in root.glob("*/*/*/*.nc"):
+            observed = _observed_at(path.name)
+            if (observed is None or observed >= cutoff or path.is_symlink()
+                    or not path.resolve().is_relative_to(root)
+                    or not belongs_to_satellite(path.name, "G19")
+                    or not path.name.startswith(f"OR_{product}")):
+                continue
+            try:
+                path.unlink(missing_ok=True)
+                deleted += 1
+            except OSError:
+                logger.exception("No se pudo limpiar %s", path)
+    return deleted

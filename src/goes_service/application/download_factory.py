@@ -245,7 +245,7 @@ def build_native_download_provider(
             )
         ),
         netcdf_retention_enabled=netcdf_enabled,
-        netcdf_max_age_hours=retention.get("netcdf_max_age_hours"),
+        netcdf_max_age_hours=retention.get("netcdf_max_age_hours", 12),
         netcdf_retention_scans=int(
             retention.get("netcdf_scans", 8)
         ),
@@ -254,9 +254,7 @@ def build_native_download_provider(
     config.validate()
     config.ensure_directories()
 
-    level2_enabled = provider.get(
-        "level2_enabled", any(satellite.code == "G19" for satellite in config.satellites),
-    )
+    level2_enabled = provider.get("level2_enabled", False)
     if not isinstance(level2_enabled, bool):
         raise NativeDownloadConfigurationError("provider.level2_enabled debe ser true o false.")
 

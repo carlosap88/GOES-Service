@@ -47,7 +47,8 @@ class ReadyScanDiscovery:
         self.strict_complete = strict_complete
         self.input_product = input_product
 
-    def discover(self) -> list[Scan]:
+    def discover(self, *, channels: tuple[int, ...] | None = None) -> list[Scan]:
+        required = self.required_channels if channels is None else channels
         if not self.ready_dir.exists():
             return []
 
@@ -91,7 +92,7 @@ class ReadyScanDiscovery:
 
             missing = [
                 channel
-                for channel in self.required_channels
+                for channel in required
                 if channel not in files_by_channel
             ]
 
@@ -113,7 +114,7 @@ class ReadyScanDiscovery:
 
             ordered_files = [
                 files_by_channel[c]
-                for c in self.required_channels
+                for c in required
                 if c in files_by_channel
             ]
 
@@ -129,7 +130,7 @@ class ReadyScanDiscovery:
                         "files": [str(p) for p in ordered_files],
                         "channels": [
                             c
-                            for c in self.required_channels
+                            for c in required
                             if c in files_by_channel
                         ],
                         "missing_channels": missing,

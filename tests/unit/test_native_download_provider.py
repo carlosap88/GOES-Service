@@ -101,12 +101,94 @@ def test_live_orchestrator_reloads_configuration_after_one_scan(tmp_path):
     with patch.object(provider, "fetch") as fetch:
         processing = Mock()
         processing.execute.return_value = []
+        processing._executions.return_value = [{"run_name": "goes_ch13@vraem"}]
+        processing.required_download_channels.return_value = (13,)
         container = SimpleNamespace(
             provider=provider, processing_service=processing,
             discovery_service=SimpleNamespace(execute=Mock(return_value=[])),
         )
         Orchestrator(container).run()
-        fetch.assert_called_once_with(dry_run=False, latest_only=True)
+        fetch.assert_called_once_with(dry_run=False, latest_only=True, channels=(13,))
+        container.discovery_service.execute.assert_called_once_with(persist=True, channels=(13,))
         processing.execute.assert_called_once_with(
             available_scan_ids=[], domain=None, publish=True, newest_first=True, limit=1,
+            executions=processing._executions.return_value,
         )
+
+
+def test_no_active_products_skips_noaa_and_keeps_retention(tmp_path):
+    from types import SimpleNamespace
+
+    from goes_service.application.orchestrator import Orchestrator
+
+    provider = NativeDownloadProvider(default_download_config(tmp_path))
+    processing = Mock()
+    processing._executions.return_value = []
+    discovery = Mock()
+    container = SimpleNamespace(provider=provider, processing_service=processing, discovery_service=discovery)
+    with patch.object(provider, "fetch") as fetch, patch.object(provider, "clean_netcdf") as clean:
+        assert Orchestrator(container).run() == ([], [])
+        fetch.assert_not_called()
+        clean.assert_called_once_with()
+        discovery.execute.assert_not_called()
+
+
+def test_metadata_only_scan_has_no_objects_to_download(tmp_path):
+    from dataclasses import replace
+    from datetime import datetime, timezone
+
+    from goes_service.download.scanner import ScanFinder
+
+    config = replace(default_download_config(tmp_path), channels=(), metadata_only=True)
+    config.validate()
+    finder = ScanFinder(config, Mock(), Mock())
+    scan_id = "20263410000000"
+    satellite = config.satellites[0]
+    objects = [{"Key": f"OR_ABI-L1b-RadF-M6C13_{satellite.code}_s{scan_id}_e{scan_id}_c{scan_id}.nc"}]
+    grouped = finder.group_files_by_scan(objects, satellite)
+    scan, = finder.find_valid_scans(grouped, satellite, datetime(2026, 12, 7, tzinfo=timezone.utc))
+    assert scan.scan_id == scan_id
+    assert scan.files == {}
+
+
+def test_active_channel_plan_unifies_products_across_domains(tmp_path):
+    from goes_service.application.services import ProcessingService
+    from goes_service.products.registry import ProductRegistry
+
+    service = ProcessingService(
+        Mock(), Mock(), ProductRegistry(tmp_path, tmp_path),
+        {"single_channel": {}, "simple_water_vapor": {}}, Mock(), Mock(),
+    )
+    requests = [
+        {"plugin_name": name, "product_name": name, "overrides": overrides}
+        for name, overrides in (
+            ("single_channel", {"channel": 13}),
+            ("single_channel", {"channel": 13}),
+            ("simple_water_vapor", {}),
+            ("rgb_day_night", {}),
+            ("geocolor_cira", {}),
+        )
+    ]
+    configured = tuple(range(1, 17))
+    assert service.required_download_channels(requests, configured) == (1, 2, 3, 7, 8, 10, 13)
+    assert service.required_download_channels(requests[-1:], configured) == ()
+
+
+def test_level2_retention_works_without_network_acquisition(tmp_path):
+    from dataclasses import replace
+    from datetime import datetime, timezone
+
+    from goes_service.download.auxiliary import clean_level2
+
+    config = replace(default_download_config(tmp_path), netcdf_max_age_hours=12)
+    root = config.input_dir / "G19" / "GLM-L2-LCFA"
+    old = root / "2026/340/11/OR_GLM-L2-LCFA_G19_s20263401100000_e20263401100000_c20263401100000.nc"
+    recent = root / "2026/340/13/OR_GLM-L2-LCFA_G19_s20263401300000_e20263401300000_c20263401300000.nc"
+    unrelated = old.with_name(old.name.replace("OR_GLM-L2-LCFA", "custom"))
+    for path in (old, recent, unrelated):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    now = datetime(2026, 12, 7, tzinfo=timezone.utc)
+    assert clean_level2(config, now, Mock()) == 1
+    assert not old.exists()
+    assert recent.exists() and unrelated.exists()

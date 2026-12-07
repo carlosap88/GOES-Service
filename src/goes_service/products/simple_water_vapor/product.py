@@ -158,6 +158,8 @@ def _atomic_save(path: Path, image: Image.Image) -> None:
 class SimpleWaterVaporProduct(BaseProduct):
     """Genera el compuesto ABI Simple Water Vapor RGB con B13, B08 y B10."""
 
+    required_channels = _REQUIRED_CHANNELS
+
     name = "simple_water_vapor"
 
     def __init__(self, project_root: Path, output_root: Path) -> None:
