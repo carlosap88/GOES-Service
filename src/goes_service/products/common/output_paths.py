@@ -11,10 +11,12 @@ _DOMAINS = {
     "LIMA": "Lima",
     "FULLDISK": "FullDisk",
 }
+_RGB_DAY_NIGHT = "GOES_RGB_DIA_NOCHE_DIRMA"
+
 _PRODUCTS = {
     "GOES_TRUECOLOR": "TrueColor",
     "GOES_GEOCOLOR_CIRA": "GeoColor_CIRA",
-    "GOES_RGB_DIA_NOCHE_DIRMA": "RGB_Dia_Noche_DIRMA",
+    _RGB_DAY_NIGHT: "RGB_Dia_Noche_DIRMA",
     "GOES_SIMPLE_WATER_VAPOR": "Simple_Water_Vapor",
     "GOES_BANDS": "Bands",
 }
@@ -34,7 +36,9 @@ def product_directory(
     folder = f"B{channel[1]}" if channel else _PRODUCTS.get(product, product)
     if product.startswith("GOES_BANDS_C"):
         folder = "Bands_" + product.rsplit("_", 1)[1]
-    return root / satellite / _DOMAINS.get(domain, domain) / (folder if channel else f"{folder}{separator}{layer}")
+    if not channel and product != _RGB_DAY_NIGHT:
+        folder += f"{separator}{layer}"
+    return root / satellite / _DOMAINS.get(domain, domain) / folder
 
 
 def publication_relative_path(relative: Path) -> Path:
@@ -48,7 +52,7 @@ def publication_relative_path(relative: Path) -> Path:
     )
     if re.fullmatch(r"Bands_C\d{2}", product):
         product_id = f"GOES_{product.upper()}"
-    if channel and not separator and rest:
+    if (channel or product_id == _RGB_DAY_NIGHT) and not separator and rest:
         prefix = image_prefix(satellite, product_id)
         match = re.fullmatch(
             rf"{re.escape(prefix)}__(.+)_(?:latest|\d{{8}}T\d{{4,6}}Z)\.png",
@@ -81,7 +85,7 @@ def latest_images_by_series(root: Path) -> list[Path]:
             continue
         satellite, product = path.parent.parent.name, path.parent.name
         series = path.parent
-        if re.fullmatch(r"B\d{2}(?:_ALT)?", product):
+        if product == _PRODUCTS[_RGB_DAY_NIGHT] or re.fullmatch(r"B\d{2}(?:_ALT)?", product):
             _, satellite, product, _ = publication_relative_path(
                 path.relative_to(root)
             ).parts
