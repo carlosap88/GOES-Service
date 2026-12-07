@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 
 from goes_service.download import Downloader
+from goes_service.download.auxiliary import sync_level2
 from goes_service.download.config import DownloadConfig
 from goes_service.download.retention import NetcdfRetentionCleaner
 
@@ -19,9 +20,11 @@ class NativeDownloadProvider:
         config: DownloadConfig,
         *,
         logger: logging.Logger | None = None,
+        level2_enabled: bool = False,
     ) -> None:
         self.config = config
         self.logger = logger or log
+        self.level2_enabled = level2_enabled
 
     def fetch(
         self, *, dry_run: bool = False, at: datetime | None = None, latest_only: bool = False,
@@ -42,6 +45,13 @@ class NativeDownloadProvider:
             logger=self.logger,
         )
         exit_code = downloader.run() if at is None else downloader.run(at=at)
+
+        if self.level2_enabled and exit_code != 130:
+            level2_code = sync_level2(
+                downloader.s3, self.config, at or datetime.now(timezone.utc),
+                self.logger, historical=at is not None,
+            )
+            exit_code = exit_code or level2_code
 
         if at is not None:
             self.logger.info("Retención NetCDF omitida durante la consulta histórica.")
