@@ -150,8 +150,7 @@ class DropboxPublisher:
         if source.name not in {*legacy_latest_filenames(satellite, product), named_image, local_name, "animation.mp4"}:
             raise ValueError("Dropbox solo admite la imagen vigente de la serie y animation.mp4.")
         is_image = source.name != "animation.mp4"
-        base_product = product.partition("__")[0]
-        prefix = image_prefix(satellite, base_product)
+        prefix = image_prefix(satellite, product)
         if is_image:
             remote = self.root / domain / f"{prefix}_latest.png"
         else:
