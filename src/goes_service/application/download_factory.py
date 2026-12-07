@@ -254,4 +254,10 @@ def build_native_download_provider(
     config.validate()
     config.ensure_directories()
 
-    return NativeDownloadProvider(config)
+    level2_enabled = provider.get(
+        "level2_enabled", any(satellite.code == "G19" for satellite in config.satellites),
+    )
+    if not isinstance(level2_enabled, bool):
+        raise NativeDownloadConfigurationError("provider.level2_enabled debe ser true o false.")
+
+    return NativeDownloadProvider(config, level2_enabled=level2_enabled)
