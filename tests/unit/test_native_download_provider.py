@@ -90,3 +90,23 @@ def test_done_marker_does_not_hide_missing_netcdf(tmp_path):
     assert not Downloader._is_scan_ready(downloader, scan)
     storage.scan_is_complete_locally.return_value = True
     assert Downloader._is_scan_ready(downloader, scan)
+
+
+def test_live_orchestrator_reloads_configuration_after_one_scan(tmp_path):
+    from types import SimpleNamespace
+
+    from goes_service.application.orchestrator import Orchestrator
+
+    provider = NativeDownloadProvider(default_download_config(tmp_path))
+    with patch.object(provider, "fetch") as fetch:
+        processing = Mock()
+        processing.execute.return_value = []
+        container = SimpleNamespace(
+            provider=provider, processing_service=processing,
+            discovery_service=SimpleNamespace(execute=Mock(return_value=[])),
+        )
+        Orchestrator(container).run()
+        fetch.assert_called_once_with(dry_run=False, latest_only=True)
+        processing.execute.assert_called_once_with(
+            available_scan_ids=[], domain=None, publish=True, newest_first=True, limit=1,
+        )

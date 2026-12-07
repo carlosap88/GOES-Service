@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -211,7 +212,10 @@ class ProcessingService:
                 if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,79}", layer):
                     log.warning("Solicitud con archivo de puntos omitida: SOLICITUD_ID inválido %r.", layer)
                     continue
-                run_name = f"{run_name}#{layer.lower()}"
+                # AppSheet assigns a new relative path when the attachment is replaced.
+                # Keep the rendered series stable while reprocessing the affected scan.
+                revision = sha256(labels_ref.encode("utf-8")).hexdigest()[:16]
+                run_name = f"{run_name}#{layer.lower()}:{revision}"
 
             executions.append(
                 {

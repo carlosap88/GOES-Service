@@ -19,11 +19,13 @@ class Orchestrator:
         self, *, dry_run: bool = False, skip_download: bool = False,
         at: datetime | None = None, domain: str | None = None,
     ):
+        native_provider = isinstance(self.c.provider, NativeDownloadProvider)
+        live_cycle = at is None and not skip_download and native_provider
         if not dry_run:
             self.c.processing_service.recover()
         if not skip_download:
             try:
-                if at is None and isinstance(self.c.provider, NativeDownloadProvider):
+                if live_cycle:
                     self.c.provider.fetch(dry_run=dry_run, latest_only=True)
                 elif at is None:
                     self.c.provider.fetch(dry_run=dry_run)
@@ -32,7 +34,7 @@ class Orchestrator:
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run)
-        if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
+        if at is None and not dry_run and native_provider:
             latest = max(
                 (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
                  for scan in scans if scan.observed_at is not None),
@@ -60,6 +62,7 @@ class Orchestrator:
             results = self.c.processing_service.execute(
                 available_scan_ids=[scan.scan_id for scan in scans],
                 domain=domain, publish=at is None, newest_first=at is None,
+                limit=1 if live_cycle else 100,
             )
         log.info("Ciclo terminado: %s escaneos, %s resultados", len(scans), len(results))
         return scans, results

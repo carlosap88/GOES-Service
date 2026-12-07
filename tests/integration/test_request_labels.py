@@ -131,9 +131,17 @@ def test_separate_requests_for_same_product_use_unique_paths_and_runs(settings, 
 
     monkeypatch.setattr(processor.registry, "create", lambda plugin: Plugin())
     _, results = Orchestrator(container).run(skip_download=True)
-    assert {result.product for result in results} == {"goes_ch01@peru#sol-101", "goes_ch01@peru#sol-102"}
+    assert {result.product.split(":")[0] for result in results} == {"goes_ch01@peru#sol-101", "goes_ch01@peru#sol-102"}
     assert layers == ["SOL-101", "SOL-102"]
     assert resolved == ["uploads/test.ini"]
+    assert Orchestrator(container).run(skip_download=True)[1] == []
+
+    request["labels_attachment"] = "uploads/replaced.ini"
+    _, updated = Orchestrator(container).run(skip_download=True)
+    assert len(updated) == 2
+    assert {result.product for result in updated}.isdisjoint(result.product for result in results)
+    assert layers[-2:] == ["SOL-101", "SOL-102"]
+    assert resolved[-1] == "uploads/replaced.ini"
 
     source = Path("OR_ABI-L1b-RadF-M6C01_G19_s20263380010000.nc")
     scan = Scan("test", source, satellite="G19", observed_at=datetime(2026, 12, 4, tzinfo=timezone.utc),

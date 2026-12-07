@@ -188,7 +188,7 @@ PNG en sus secuencias.
 Si una subida manual funciona y el ciclo automático no publica, ejecute
 `doctor` con el mismo YAML de `ExecStart`. Las filas `dropbox:*` indican si
 está activado el publicador y muestran la ruta y el número de PNG vigentes del
-espejo local. El ciclo automático descarga el escaneo NOAA completo más reciente y luego prioriza las observaciones más recientes disponibles localmente. Dropbox comprueba que el PNG local corresponda al archivo vigente antes de transmitirlo. El registro `Dropbox GOES` distingue publicaciones nuevas,
+espejo local. El ciclo automático descarga el escaneo NOAA completo más reciente y procesa como máximo un escaneo pendiente por ciclo, empezando por el más reciente disponible localmente. Dropbox comprueba que el PNG local corresponda al archivo vigente antes de transmitirlo. El registro `Dropbox GOES` distingue publicaciones nuevas,
 archivos que ya estaban sincronizados y errores. Cada ciclo recupera también
 las series activas presentes en el espejo aunque no haya escaneos nuevos.
 
@@ -235,3 +235,5 @@ capa incluyen el ID de la solicitud, por ejemplo `B01__SOL-101`. Así pueden
 coexistir capas distintas para el mismo producto y dominio. Si falla un
 adjunto, el servicio registra el error de esa solicitud y continúa con las demás
 según la configuración de reintentos.
+
+Al reemplazar un adjunto en AppSheet, su nueva ruta provoca un reprocesamiento aunque el escaneo local ya se haya procesado para la capa anterior. Se mantienen el nombre de la capa y las rutas de salida.
