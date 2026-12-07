@@ -93,6 +93,12 @@ class DropboxPublisher:
             key = parent.as_posix()
             if parent == PurePosixPath("/") or key in self._directories:
                 continue
+            existing = self._metadata(key)
+            if isinstance(existing, files.FolderMetadata):
+                self._directories.add(key)
+                continue
+            if existing is not None:
+                raise ValueError(f"La ruta de carpeta Dropbox está ocupada por un archivo: {key}")
             try:
                 self.client.files_create_folder_v2(key, autorename=False)
             except exceptions.ApiError as exc:

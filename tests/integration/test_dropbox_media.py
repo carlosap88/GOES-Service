@@ -22,6 +22,8 @@ class FakeDropbox:
         self.writes = []
 
     def files_get_metadata(self, path):
+        if path in self.directories:
+            return files.FolderMetadata(name=PurePosixPath(path).name, id="id:test")
         if path not in self.data:
             raise exceptions.ApiError(
                 "request", files.GetMetadataError.path(files.LookupError.not_found), None, None,
@@ -464,3 +466,16 @@ def test_dropbox_skips_stale_mirror_and_keeps_newest_observation_on_backfill(tmp
     assert media.publish_flat(publications)["images"] == 1
     assert list(api.data.values()) == [newer.read_bytes()]
     assert media.publish_flat(publications)["unchanged"] == 1
+
+
+
+def test_dropbox_structure_does_not_write_existing_folders(monkeypatch):
+    api = FakeDropbox()
+    first_cycle = dropbox.DropboxPublisher(api)
+    first_cycle.ensure_structure({"PERU", "VRAEM"})
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("Una carpeta existente no debe volver a crearse")
+
+    monkeypatch.setattr(api, "files_create_folder_v2", unexpected_write)
+    dropbox.DropboxPublisher(api).ensure_structure({"PERU", "VRAEM"})
