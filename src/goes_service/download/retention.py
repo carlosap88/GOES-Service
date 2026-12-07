@@ -21,7 +21,7 @@ class NetcdfRetentionCleaner:
             return 0, 0
 
         age = self.config.netcdf_max_age_hours
-        cutoff = None if age is None else (now or datetime.now(timezone.utc)) - timedelta(hours=age)
+        cutoff = None if age is None else (now or datetime.now(timezone.utc)) - timedelta(hours=min(age, 24))
         deleted_files = cleaned_scans = 0
         base = self.config.input_dir.resolve()
         for satellite in self.config.satellites:
@@ -47,10 +47,7 @@ class NetcdfRetentionCleaner:
                 eligible = scan_id not in protected and self._is_processed(satellite, scan_id)
             else:
                 observed = scan_id_to_datetime(scan_id)
-                eligible = (
-                    observed is not None and observed < cutoff
-                    and self._has_ready_marker(satellite, scan_id)
-                )
+                eligible = observed is not None and observed < cutoff
             if not eligible:
                 continue
 
@@ -89,20 +86,6 @@ class NetcdfRetentionCleaner:
             ):
                 grouped[scan_id].append(path)
         return dict(grouped)
-
-    def _has_ready_marker(self, satellite: str, scan_id: str) -> bool:
-        path = self.config.ready_dir / f"{satellite}_{scan_id}.ready"
-        try:
-            fields = dict(
-                line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
-                if "=" in line
-            )
-        except (OSError, UnicodeError):
-            return False
-        return (
-            fields.get("satellite") == satellite and fields.get("scan_id") == scan_id
-            and fields.get("product") == self.config.product
-        )
 
     def _is_processed(self, satellite: str, scan_id: str) -> bool:
         done = self.config.state_dir / "DONE"

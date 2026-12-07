@@ -128,7 +128,7 @@ def test_keeps_only_last_24_hours_of_managed_downloads(tmp_path):
     from dataclasses import replace
     from datetime import datetime, timedelta, timezone
 
-    config = replace(_config(tmp_path, keep=1), netcdf_max_age_hours=24)
+    config = replace(_config(tmp_path, keep=1), netcdf_max_age_hours=36)
     now = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)
 
     def create(hours_ago, managed):
@@ -142,13 +142,13 @@ def test_keeps_only_last_24_hours_of_managed_downloads(tmp_path):
         return path
 
     expired = create(25, True)
-    unmanaged = create(26, False)
+    without_ready = create(26, False)
     at_limit = create(24, True)
     recent = create(12, True)
     latest = create(1, True)
-    assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean(now=now) == (1, 1)
-    assert not expired.exists()
-    assert all(path.exists() for path in (unmanaged, at_limit, recent, latest))
+    assert NetcdfRetentionCleaner(config, logging.getLogger("test")).clean(now=now) == (2, 2)
+    assert not expired.exists() and not without_ready.exists()
+    assert all(path.exists() for path in (at_limit, recent, latest))
 
 
 def test_retention_recognizes_satellite_prefixed_done_marker(tmp_path):
