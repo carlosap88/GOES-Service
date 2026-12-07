@@ -44,7 +44,7 @@ def read_labels(path: Path) -> list[Label]:
             text = row.get("label", "").strip()
             offset_x = row.getfloat("x_offset", fallback=0.05)
             offset_y = row.getfloat("y_offset", fallback=0.05)
-            size = row.getfloat("size", fallback=7)
+            size = row.getfloat("size", fallback=10)
             marker_size = row.getfloat("marker_size", fallback=3)
             marker = row.get("marker_type", "o")
             if not (-180 <= lon <= 180 and -90 <= lat <= 90):
