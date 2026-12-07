@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 from typing import Iterable
 
 from goes_service.core.atomic import newest_archive, update_latest_image
+from goes_service.core.image_names import image_prefix
 from goes_service.products.common.output_paths import (
     flat_latest_filename, is_latest_image, latest_filename, product_directory, publication_relative_path,
 )
@@ -73,9 +74,13 @@ class FilesystemPublisher:
             image = self.destination / flat_latest_filename(domain, satellite, product)
             directories = [archive.parent]
             if self.source_root is not None:
-                directories.append(product_directory(
+                current_directory = product_directory(
                     self.source_root, domain, satellite, product, self.source_layout,
-                ))
+                )
+                directories.append(current_directory)
+                family, separator, layer = product.partition("__")
+                if self.source_layout == "dirma" and family == "GOES_RGB_DIA_NOCHE_DIRMA" and separator:
+                    directories.append(current_directory.with_name(f"{current_directory.name}__{layer}"))
             if self.legacy_source_root:
                 directories.append(self.legacy_source_root / domain / satellite / product)
             history = tuple(dict.fromkeys(directories))
@@ -123,7 +128,16 @@ class FilesystemPublisher:
             return [item.image for item in publications]
 
         sources = [path for path in paths if path.suffix.lower() == ".png"]
-        aliases = {path.parent: path for path in sources if is_latest_image(path)}
+        aliases = {}
+        for path in sources:
+            if not is_latest_image(path):
+                continue
+            relative = self._relative(path)
+            if len(relative.parts) == 4:
+                _, satellite, product, _ = relative.parts
+                aliases[path.parent, image_prefix(satellite, product)] = path
+            else:
+                aliases[path.parent, None] = path
         archives = [path for path in sources if not is_latest_image(path)]
         published = []
         for source in archives:
@@ -131,8 +145,15 @@ class FilesystemPublisher:
             if not dry_run and source.resolve() != target.resolve():
                 self._copy(source, target)
             published.append(target)
-            if source.parent in aliases:
-                latest = self.destination_for(aliases[source.parent])
+            relative = self._relative(source)
+            if len(relative.parts) == 4:
+                _, satellite, product, _ = relative.parts
+                series = image_prefix(satellite, product)
+            else:
+                series = None
+            alias = aliases.get((source.parent, series))
+            if alias is not None:
+                latest = self.destination_for(alias)
                 if not dry_run:
                     update_latest_image(target, latest)
                 published.append(latest)
