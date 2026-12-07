@@ -33,11 +33,27 @@ Las recetas adaptan las [guías CIRA/NOAA](https://rammb.cira.colostate.edu/trai
 
 Topes convectivos tropicales sigue la [receta GOES-ABI de CIRA/RAMSDIS](https://ramsdis.cira.colostate.edu/ramsdis/about.html#:~:text=Tropical%20Overshooting%20Tops%20RGB-,RGB%20Interpretation), con gamma 2,5 en el canal verde y escalado lineal en rojo y azul. La salida visual atenúa el verde intermedio con un exponente efectivo de 2,5 sobre el verde normalizado y oscurece las sombras para aproximarse a la captura de referencia. Un ajuste final recupera el verde oscuro en las sombras y reduce el exceso de azul en las nubes rosadas. Este realce visual es propio de GOES Service.
 
+## Entradas NOAA para GLM y ABI Level 2
+
+El proveedor NOAA nativo de GOES-19 consulta estas fuentes en cada ciclo. Descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos archivos es de hasta 24 horas si está habilitada la limpieza NetCDF. `provider.level2_enabled: false` desactiva la descarga adicional.
+
+| Entrada NetCDF | Datos |
+| --- | --- |
+| `GLM-L2-LCFA` | Eventos, grupos y destellos de rayos, incluida su energía óptica. |
+| `ABI-L2-RRQPEF` | Tasa de precipitación estimada. |
+| `ABI-L2-DMWF`, `ABI-L2-DMWVF` | Vectores de movimiento de nubes y vapor de agua. |
+| `ABI-L2-ACMF`, `ABI-L2-ACTPF` | Máscara y fase del tope nuboso. |
+| `ABI-L2-ACHAF`, `ABI-L2-ACHTF`, `ABI-L2-CTPF` | Altura, temperatura y presión del tope nuboso. |
+| `ABI-L2-CODF`, `ABI-L2-CPSF` | Espesor óptico y tamaño de partícula de nube. |
+| `ABI-L2-SSTF`, `ABI-L2-TPWF` | Temperatura de superficie del mar y agua precipitable ABI. |
+
+Consulte el [inventario de NOAA](https://github.com/NOAA-Big-Data-Program/nodd-data-docs/blob/main/GOES/README.md). Los registros `NOAA L2` permiten identificar las fuentes con archivos disponibles. La fase del tope nuboso y la tasa de lluvia aportan datos distintos para el catálogo. La clasificación del tipo de precipitación en superficie requiere una fuente o un algoritmo específico. ACSPO SST, GREMLIN, CLAVR-x y los productos multisensor conservan sus propias dependencias.
+
 ## Pendientes
 
 | Familia | Trabajo pendiente |
 | --- | --- |
-| GLM | Integrar el catálogo y la adquisición GLM, definir ventanas de acumulación y procesar la densidad de grupos y la energía óptica. |
+| GLM | Definir ventanas de acumulación y procesar la densidad de grupos y la energía óptica a partir de los archivos LCFA. |
 | Productos Level 2 | Integrar las fuentes separadas para ACSPO SST y GREMLIN, con sus variables y controles de calidad. |
 | Nubes CLAVR-x | Integrar los archivos de recuperación y validar cada variable, unidades y banderas de calidad. |
 | Microondas | Integrar las fuentes multisensor de TPW y ALPW y los productos de transporte de vapor e imágenes simuladas. |
