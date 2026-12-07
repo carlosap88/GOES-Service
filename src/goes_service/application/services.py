@@ -448,6 +448,8 @@ class ProcessingService:
                             labels_cache[labels_ref] = self.request_service.resolve_labels(labels_ref)
                         local["_labels_file"] = labels_cache[labels_ref]
                         local["_label_layer"] = execution["label_layer"]
+                        log.info("INI de etiquetas cargado | dominio=%s | producto=%s | capa=%s",
+                                 domain.get("id", ""), external_id, execution["label_layer"])
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
                     if publish and self.publisher and result.status == RunStatus.SUCCEEDED:

@@ -308,10 +308,10 @@ class GoogleSheetsRepository:
             "user": cls._text(request.get("USUARIO")),
             "requested_at": cls._text(request.get("FECHA_CONFIGURACION")) or cls._text(request.get("FECHA_SOLICITUD")),
             "observations": cls._text(request.get("OBSERVACIONES")),
-            "labels_attachment": cls._text(request.get(labels_column)) or (
-                cls._text(request.get("ARCHIVO_ETIQUETAS"))
-                if labels_column == "ARCHIVO_PUNTOS"
-                else ""
+            "labels_attachment": (
+                cls._text(request.get(labels_column))
+                or cls._text(request.get("ARCHIVO_ETIQUETAS"))
+                or cls._text(request.get("ARCHIVO_PUNTOS"))
             ),
 
             "source": cls._text(product.get("FUENTE")).upper(),

@@ -145,3 +145,14 @@ def test_separate_requests_for_same_product_use_unique_paths_and_runs(settings, 
     relative = result.outputs[0].relative_to(tmp_path)
     assert relative.parent.as_posix() == "G19/PERU/B01"
     assert publication_relative_path(relative).parent.as_posix() == "PERU/GOES19/GOES_CH01__SOL-101"
+
+
+def test_standard_attachment_column_survives_legacy_custom_setting():
+    for column in ("ARCHIVO_ETIQUETAS", "ARCHIVO_PUNTOS"):
+        row = GoogleSheetsRepository._build_request(
+            request={"CONFIGURACION_ID": "120429bc", column: "uploads/vraem.ini"},
+            domain={"DOMINIO_ID": "VRAEM", "TOP": -9.7, "BOTTOM": -13.7, "LEFT": -77.7, "RIGHT": -70.7},
+            product={"PRODUCTO_ID": "GOES_RGB_DIA_NOCHE_DIRMA", "FUENTE": "GOES"},
+            labels_column="ETIQUETAS_LEGADO",
+        )
+        assert row["labels_attachment"] == "uploads/vraem.ini"
