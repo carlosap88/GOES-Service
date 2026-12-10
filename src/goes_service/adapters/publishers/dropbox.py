@@ -77,7 +77,9 @@ def list_folders(credentials_file: Path, path: str, *, recursive: bool = False) 
 class DropboxPublisher:
     def __init__(
         self, client: Dropbox, root: str = GOES_DROPBOX_ROOT, *, image_format: str = "png",
+        webp_lossless: bool = True,
     ):
+        self.webp_lossless = webp_lossless
         self.image_format = image_format.strip().lower()
         if self.image_format not in {"png", "webp"}:
             raise ValueError("publishers.dropbox.image_format debe ser png o webp.")
@@ -92,8 +94,11 @@ class DropboxPublisher:
         self._directories: set[str] = set()
 
     @classmethod
-    def from_credentials(cls, credentials_file: Path, root: str, *, image_format: str = "png"):
-        return cls(_authenticated_client(credentials_file), root, image_format=image_format)
+    def from_credentials(
+        cls, credentials_file: Path, root: str, *, image_format: str = "png", webp_lossless: bool = True,
+    ):
+        return cls(_authenticated_client(credentials_file), root,
+                   image_format=image_format, webp_lossless=webp_lossless)
 
     def _ensure_directory(self, directory: PurePosixPath) -> None:
         for parent in (*reversed(directory.parents), directory):
@@ -203,15 +208,16 @@ class DropboxPublisher:
             return None
 
     @staticmethod
-    def _encode_webp(source: BinaryIO) -> BytesIO:
+    def _encode_webp(source: BinaryIO, *, lossless: bool = True) -> BytesIO:
         from PIL import Image
 
         encoded = BytesIO()
         with Image.open(source) as png:
             options = {"icc_profile": png.info["icc_profile"]} if "icc_profile" in png.info else {}
-            png.convert("RGBA").save(
-                encoded, format="WEBP", lossless=True, exact=True, method=6, quality=90, **options,
-            )
+            compression = ({"exact": True, "method": 6, "quality": 90} if lossless
+                           else {"method": 4, "quality": 100, "alpha_quality": 100})
+            png.convert("RGBA").save(encoded, format="WEBP", lossless=lossless,
+                                     **compression, **options)
         encoded.seek(0)
         return encoded
 
@@ -248,11 +254,12 @@ class DropboxPublisher:
                 raise ValueError(f"Archivo de publicación vacío: {source.name}")
             if is_image and self.image_format == "webp":
                 png_bytes = os.fstat(stream.fileno()).st_size
-                with self._encode_webp(stream) as webp:
+                with self._encode_webp(stream, lossless=self.webp_lossless) as webp:
                     webp_bytes = webp.getbuffer().nbytes
                     changed = self._publish_stream(webp, key)
                 if changed:
-                    log.info("Dropbox GOES | WebP sin pérdida | PNG=%d B | WebP=%d B | ahorro=%.1f%% | %s",
+                    log.info("Dropbox GOES | WebP %s | PNG=%d B | WebP=%d B | ahorro=%.1f%% | %s",
+                             "sin pérdida" if self.webp_lossless else "con pérdida",
                              png_bytes, webp_bytes, 100 * (1 - webp_bytes / png_bytes), key)
             else:
                 changed = self._publish_stream(stream, key)

@@ -173,6 +173,7 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
                 settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
                 dropbox.get("folder", GOES_DROPBOX_ROOT),
                 image_format=str(dropbox.get("image_format", "webp")),
+                webp_lossless=dropbox.get("webp_lossless", False) is not False,
             )
         except (ImportError, OSError, ValueError, KeyError):
             log.exception("Dropbox no pudo iniciarse. Se generarán los MP4 locales.")
