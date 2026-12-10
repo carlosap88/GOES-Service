@@ -210,7 +210,7 @@ class DropboxPublisher:
         with Image.open(source) as png:
             options = {"icc_profile": png.info["icc_profile"]} if "icc_profile" in png.info else {}
             png.convert("RGBA").save(
-                encoded, format="WEBP", lossless=True, exact=True, method=4, **options,
+                encoded, format="WEBP", lossless=True, exact=True, method=6, quality=90, **options,
             )
         encoded.seek(0)
         return encoded
