@@ -172,7 +172,7 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
             publisher = DropboxPublisher.from_credentials(
                 settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
                 dropbox.get("folder", GOES_DROPBOX_ROOT),
-                image_format=str(dropbox.get("image_format", "png")),
+                image_format=str(dropbox.get("image_format", "webp")),
             )
         except (ImportError, OSError, ValueError, KeyError):
             log.exception("Dropbox no pudo iniciarse. Se generarán los MP4 locales.")
@@ -186,7 +186,7 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
     return MediaPublication(
         source, destination, publisher, animator,
         prune_inactive=settings.section("google_sheets").get("enabled") is True
-        and dropbox.get("prune_inactive") is True,
+        and dropbox.get("prune_inactive", True) is True,
     )
 
 
