@@ -160,11 +160,15 @@ class ProcessingService:
     def _executions(self, domain: str | None = None) -> list[dict[str, Any]]:
         executions: list[dict[str, Any]] = []
         target = domain.strip().casefold() if domain else None
-        for request in self.request_service.get_active_requests():
+        self.cleanup_snapshot_valid = False
+        requests = self.request_service.get_active_requests()
+        eligible = 0
+        for request in requests:
             if target and target not in {
                 str(request.get("domain", {}).get(key, "")).strip().casefold() for key in ("id", "name")
             }:
                 continue
+            eligible += 1
             try:
                 definition = self._product_definition(request)
             except ValueError as exc:
@@ -229,6 +233,10 @@ class ProcessingService:
                     "overrides": definition["overrides"],
                 }
             )
+        self.cleanup_snapshot_valid = (
+            target is None and len(executions) == eligible
+            and self.request_service.snapshot_valid_for_cleanup is True
+        )
         if target and not executions:
             raise ValueError(f"No hay productos activos para el dominio {domain!r}.")
         return executions
@@ -340,6 +348,37 @@ class ProcessingService:
             for item in executions if item["plugin_name"] != "manifest"
         }
 
+    def reconcile_dropbox(self, executions) -> None:
+        if self.media_factory is None or not self.cleanup_snapshot_valid:
+            return
+        try:
+            media = self.media_factory()
+            if not media.prune_inactive or media.publisher is None:
+                return
+            active = {}
+            for item in executions:
+                plugin = item["plugin_name"]
+                if plugin == "manifest":
+                    continue
+                domain = str(item["request"]["domain"]["id"]).strip().upper()
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]*", domain):
+                    raise ValueError(f"Dominio inválido para conciliar Dropbox: {domain!r}")
+                product = str(item["overrides"].get("product_id", item["external_id"])).upper()
+                if plugin == "bands":
+                    config = self.products[item["product_name"]] | item["overrides"]
+                    channels = config.get("channels")
+                    # Sin filtro, el producto puede emitir cualquiera de las 16 bandas ABI.
+                    channels = range(1, 17) if channels is None else channels
+                    products = [f"GOES_BANDS_C{int(channel):02d}" for channel in channels]
+                else:
+                    products = [product]
+                for product in products:
+                    key = (domain, product.removeprefix("GOES_"))
+                    active[key] = active.get(key, False) or item["request"].get("animation_frames", 10) > 0
+            media.publisher.prune_inactive(active)
+        except Exception:
+            log.exception("GOES | no se pudo completar la limpieza de Dropbox; continúa el ciclo.")
+
     def publish_current_media(self) -> dict[str, int]:
         if self.media_factory is None or self.publisher is None:
             raise ValueError("Habilite el publicador filesystem.")
@@ -350,7 +389,7 @@ class ProcessingService:
         media.animation_frames = self._animation_frames(executions)
         media.ensure_structure()
         if not self.publisher.flat_latest:
-            return media.publish()
+            return media.reconcile(set(media.animation_frames), set())
         self.restore_publication(executions)
         items = {}
         for execution in executions:

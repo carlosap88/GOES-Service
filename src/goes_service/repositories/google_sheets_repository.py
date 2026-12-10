@@ -110,6 +110,8 @@ class GoogleSheetsRepository:
             Lista de configuraciones operativas listas para el pipeline.
         """
 
+        self.snapshot_valid = False
+        self._invalid_configuration = False
         requests = self._configured_products()
         domains = self._read_records(self._config.domains_sheet)
         products = self._read_records(self._config.products_sheet)
@@ -133,6 +135,13 @@ class GoogleSheetsRepository:
             if self._text(row.get("PRODUCTO_ID"))
         }
 
+        if len(domains_by_id) != len(domains) or len(products_by_id) != len(products):
+            self._invalid_configuration = True
+        if not domains_by_id or not products_by_id or any(
+            "ACTIVO" not in row and "ESTADO" not in row for row in products
+        ):
+            self._invalid_configuration = True
+
         active_requests: list[dict[str, Any]] = []
 
         for request in requests:
@@ -153,6 +162,7 @@ class GoogleSheetsRepository:
             product = products_by_id.get(product_id)
 
             if domain is None or product is None:
+                self._invalid_configuration = True
                 log.warning("Configuración omitida: dominio %r o producto %r sin referencia válida.",
                             domain_id, product_id)
                 continue
@@ -178,6 +188,7 @@ class GoogleSheetsRepository:
                     labels_column=self._config.labels_column,
                 )
             except GoogleSheetsRepositoryError as exc:
+                self._invalid_configuration = True
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: %s",
                     normalized_id,
@@ -188,6 +199,7 @@ class GoogleSheetsRepository:
                 continue
             active_requests.append(normalized)
 
+        self.snapshot_valid = not self._invalid_configuration
         return active_requests
 
     def _configured_products(self) -> list[dict[str, Any]]:
@@ -210,9 +222,12 @@ class GoogleSheetsRepository:
             parent_id = self._text(detail.get("CONFIGURACION_ID"))
             parent = parents.get(parent_id)
             if not detail_id or parent is None:
+                self._invalid_configuration = True
                 log.warning("Detalle de producto %r omitido: ID o configuración %r inválidos.", detail_id, parent_id)
                 continue
             with_details.add(parent_id)
+            if not self._as_bool(parent.get("ESTADO")):
+                continue
             products.append(dict(
                 detail,
                 DOMINIO_ID=parent.get("DOMINIO_ID"),
@@ -258,7 +273,18 @@ class GoogleSheetsRepository:
 
         try:
             worksheet = spreadsheet.worksheet(worksheet_name)
-            return worksheet.get_all_records()
+            rows = worksheet.get_all_records()
+            required = {
+                self._config.requests_sheet: {"DOMINIO_ID", "ESTADO"},
+                self._config.domains_sheet: {"DOMINIO_ID", "NOMBRE", "ESTADO"},
+                self._config.products_sheet: {"PRODUCTO_ID"},
+                "DETALLE_PRODUCTOS": {"DETALLE_ID", "CONFIGURACION_ID", "PRODUCTO_ID", "ESTADO"},
+            }.get(worksheet_name, set())
+            if required:
+                headers = set(rows[0]) if rows else set(worksheet.row_values(1))
+                if not required.issubset(headers):
+                    raise ValueError(f"Columnas requeridas ausentes en {worksheet_name!r}")
+            return rows
 
         except gspread.WorksheetNotFound as exc:
             raise GoogleSheetsRepositoryError(

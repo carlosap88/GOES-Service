@@ -21,18 +21,21 @@ class Orchestrator:
     ):
         native_provider = isinstance(self.c.provider, NativeDownloadProvider)
         live_cycle = at is None and not skip_download and native_provider
+        processing = self.c.processing_service
+        executions = processing._executions(domain)
         if not dry_run:
-            self.c.processing_service.recover()
-        executions = None
+            processing.recover()
+        synchronize_dropbox = live_cycle and not dry_run and domain is None
+        if not executions:
+            if synchronize_dropbox:
+                processing.reconcile_dropbox(executions)
+            log.info("No hay solicitudes GOES activas. Descarga NOAA omitida.")
+            if live_cycle and not dry_run:
+                self.c.provider.clean_netcdf()
+            return [], []
         options = {}
         if native_provider:
-            executions = self.c.processing_service._executions(domain)
-            if not executions:
-                log.info("No hay solicitudes GOES activas. Descarga NOAA omitida.")
-                if live_cycle and not dry_run:
-                    self.c.provider.clean_netcdf()
-                return [], []
-            options["channels"] = self.c.processing_service.required_download_channels(
+            options["channels"] = processing.required_download_channels(
                 executions, self.c.provider.config.channels,
             )
         if not skip_download:
@@ -77,5 +80,7 @@ class Orchestrator:
                 limit=1 if live_cycle else 100,
                 **({"executions": executions} if executions is not None else {}),
             )
+        if synchronize_dropbox:
+            processing.reconcile_dropbox(executions)
         log.info("Ciclo terminado: %s escaneos, %s resultados", len(scans), len(results))
         return scans, results

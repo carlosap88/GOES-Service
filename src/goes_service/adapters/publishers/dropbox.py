@@ -4,7 +4,9 @@ import hashlib
 import json
 import logging
 import os
+import re
 from getpass import getpass
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
@@ -73,7 +75,12 @@ def list_folders(credentials_file: Path, path: str, *, recursive: bool = False) 
 
 
 class DropboxPublisher:
-    def __init__(self, client: Dropbox, root: str = GOES_DROPBOX_ROOT):
+    def __init__(
+        self, client: Dropbox, root: str = GOES_DROPBOX_ROOT, *, image_format: str = "png",
+    ):
+        self.image_format = image_format.strip().lower()
+        if self.image_format not in {"png", "webp"}:
+            raise ValueError("publishers.dropbox.image_format debe ser png o webp.")
         self.client = client
         configured = PurePosixPath(root)
         allowed = PurePosixPath(GOES_DROPBOX_ROOT)
@@ -85,8 +92,8 @@ class DropboxPublisher:
         self._directories: set[str] = set()
 
     @classmethod
-    def from_credentials(cls, credentials_file: Path, root: str):
-        return cls(_authenticated_client(credentials_file), root)
+    def from_credentials(cls, credentials_file: Path, root: str, *, image_format: str = "png"):
+        return cls(_authenticated_client(credentials_file), root, image_format=image_format)
 
     def _ensure_directory(self, directory: PurePosixPath) -> None:
         for parent in (*reversed(directory.parents), directory):
@@ -120,6 +127,54 @@ class DropboxPublisher:
                 raise ValueError(f"Dominio inválido para Dropbox: {domain!r}")
             self._ensure_directory(self.root / domain / "ANIMACIONES")
 
+    def prune_inactive(self, active: dict[tuple[str, str], bool]) -> None:
+        """Concilia exclusivamente la raíz GOES con productos activos y sus MP4."""
+        self.ensure_root()
+        page = self.client.files_list_folder(self.root.as_posix(), recursive=True)
+        root = PurePosixPath(self.root.as_posix().lower())
+        folders = set()
+        removed_files = set()
+        keep = set()
+        active = {(domain.casefold(), product.casefold()): video
+                  for (domain, product), video in active.items()}
+        active_domains = {domain for domain, _ in active}
+        while True:
+            for entry in page.entries:
+                path = PurePosixPath(entry.path_lower)
+                if path == root or not path.is_relative_to(root):
+                    raise ValueError(f"Ruta fuera de la carpeta GOES: {path}")
+                parts = path.relative_to(root).parts
+                domain = parts[0]
+                if isinstance(entry, files.FolderMetadata):
+                    folders.add(path)
+                    if len(parts) == 1 and domain in active_domains:
+                        keep.add(path)
+                    continue
+                if not isinstance(entry, files.FileMetadata):
+                    continue
+                image = re.fullmatch(r"g\d{2}_(.+)_latest\.(?:png|webp)", parts[-1])
+                video = re.fullmatch(rf"g\d{{2}}_(.+)_{re.escape(domain)}\.mp4", parts[-1])
+                if len(parts) == 2 and image and (domain, image[1]) in active:
+                    keep.update(path.parents)
+                elif len(parts) == 3 and parts[1] == "animaciones" and video and active.get((domain, video[1])):
+                    keep.update(path.parents)
+                else:
+                    removed_files.add(path)
+            if not page.has_more:
+                break
+            page = self.client.files_list_folder_continue(page.cursor)
+
+        selected = set()
+        for path in sorted((folders - keep) | removed_files, key=lambda p: (len(p.parts), str(p))):
+            if any(parent in selected for parent in path.parents):
+                continue
+            self.client.files_delete_v2(path.as_posix())
+            self._directories = {key for key in self._directories
+                                 if not PurePosixPath(key.lower()).is_relative_to(path)}
+            selected.add(path)
+            log.info("Dropbox GOES | retirado | %s", path)
+        log.info("Dropbox GOES | limpieza | rutas retiradas=%d", len(selected))
+
     def _upload(self, stream: BinaryIO, key: str, checksum: str):
         options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)
         first = stream.read(_CHUNK)
@@ -147,6 +202,30 @@ class DropboxPublisher:
                 raise
             return None
 
+    @staticmethod
+    def _encode_webp(source: BinaryIO) -> BytesIO:
+        from PIL import Image
+
+        encoded = BytesIO()
+        with Image.open(source) as png:
+            options = {"icc_profile": png.info["icc_profile"]} if "icc_profile" in png.info else {}
+            png.convert("RGBA").save(
+                encoded, format="WEBP", lossless=True, exact=True, method=4, **options,
+            )
+        encoded.seek(0)
+        return encoded
+
+    def _publish_stream(self, stream: BinaryIO, key: str) -> bool:
+        checksum = _content_hash(stream)
+        metadata = self._metadata(key)
+        if getattr(metadata, "content_hash", None) == checksum:
+            return False
+        self._ensure_directory(PurePosixPath(key).parent)
+        uploaded = self._upload(stream, key, checksum)
+        if uploaded.content_hash != checksum:
+            raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
+        return True
+
     def publish(self, source: Path, series: PurePosixPath) -> bool:
         if series.is_absolute() or len(series.parts) != 3 or ".." in series.parts:
             raise ValueError("La serie debe identificar dominio, satélite y producto.")
@@ -159,7 +238,7 @@ class DropboxPublisher:
         base_product = product.partition("__")[0]
         prefix = image_prefix(satellite, base_product)
         if is_image:
-            remote = self.root / domain / f"{prefix}_latest.png"
+            remote = self.root / domain / f"{prefix}_latest.{self.image_format}"
         else:
             remote = self.root / domain / "ANIMACIONES" / f"{prefix}_{domain}.mp4"
         key = remote.as_posix()
@@ -167,13 +246,20 @@ class DropboxPublisher:
         with source.open("rb") as stream:
             if os.fstat(stream.fileno()).st_size == 0:
                 raise ValueError(f"Archivo de publicación vacío: {source.name}")
-            checksum = _content_hash(stream)
-            metadata = self._metadata(key)
-            changed = getattr(metadata, "content_hash", None) != checksum
-            if changed:
-                self._ensure_directory(remote.parent)
-                uploaded = self._upload(stream, key, checksum)
-                if uploaded.content_hash != checksum:
-                    raise OSError(f"Dropbox devolvió una suma de comprobación distinta para {key}.")
+            if is_image and self.image_format == "webp":
+                png_bytes = os.fstat(stream.fileno()).st_size
+                with self._encode_webp(stream) as webp:
+                    webp_bytes = webp.getbuffer().nbytes
+                    changed = self._publish_stream(webp, key)
+                if changed:
+                    log.info("Dropbox GOES | WebP sin pérdida | PNG=%d B | WebP=%d B | ahorro=%.1f%% | %s",
+                             png_bytes, webp_bytes, 100 * (1 - webp_bytes / png_bytes), key)
+            else:
+                changed = self._publish_stream(stream, key)
         log.info("Dropbox GOES | %s | %s", "subido" if changed else "verificado sin cambios", key)
+        if is_image and self.image_format == "webp":
+            previous = remote.with_suffix(".png").as_posix()
+            if isinstance(self._metadata(previous), files.FileMetadata):
+                self.client.files_delete_v2(previous)
+                log.info("Dropbox GOES | formato anterior retirado | %s", previous)
         return changed

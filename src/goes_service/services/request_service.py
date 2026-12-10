@@ -63,6 +63,10 @@ class RequestService:
             key=self._priority_key,
         )
 
+    @property
+    def snapshot_valid_for_cleanup(self) -> bool:
+        return getattr(self._repository, "snapshot_valid", False) is True
+
     def resolve_labels(self, reference: str) -> Path:
         resolver = getattr(self._repository, "resolve_labels", None)
         if resolver is None:

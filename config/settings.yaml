@@ -250,6 +250,8 @@ publishers:
 
   dropbox:
     enabled: true
+    prune_inactive: true
+    image_format: webp
     credentials_file: "secrets/dropbox.credentials.json"
     folder: "/Dirma_Products/GOES Service"
 

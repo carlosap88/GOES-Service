@@ -92,6 +92,7 @@ class MediaPublication:
     publisher: DropboxPublisher | None
     animator: Animator
     animation_frames: dict[tuple[str, str], int] | None = field(default=None)
+    prune_inactive: bool = False
 
     def ensure_structure(self) -> None:
         if self.publisher is None:
@@ -132,7 +133,7 @@ class MediaPublication:
         return report
 
 
-    def reconcile(self, active: set[tuple[str, str]], attempted: set[Path]) -> None:
+    def reconcile(self, active: set[tuple[str, str]], attempted: set[Path]) -> dict[str, int]:
         """Retry active series directly from the published local mirror."""
         pending = []
         for image in latest_images_by_series(self.source):
@@ -148,9 +149,10 @@ class MediaPublication:
             if (domain, requested) in active:
                 pending.append(image)
         if pending:
-            self.publish(pending)
+            return self.publish(pending)
         elif not attempted:
             log.warning("Dropbox GOES | no hay PNG vigentes de solicitudes activas en %s", self.source)
+        return {"series": 0, "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
 
 
 def build_media_publisher(settings: Settings) -> MediaPublication:
@@ -170,6 +172,7 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
             publisher = DropboxPublisher.from_credentials(
                 settings.resolve_path(dropbox.get("credentials_file", "secrets/dropbox.credentials.json")),
                 dropbox.get("folder", GOES_DROPBOX_ROOT),
+                image_format=str(dropbox.get("image_format", "png")),
             )
         except (ImportError, OSError, ValueError, KeyError):
             log.exception("Dropbox no pudo iniciarse. Se generarán los MP4 locales.")
@@ -180,6 +183,10 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
         fps=int(options.get("fps", 4)),
         max_dimension=int(options.get("max_dimension", 1600)),
     )
-    return MediaPublication(source, destination, publisher, animator)
+    return MediaPublication(
+        source, destination, publisher, animator,
+        prune_inactive=settings.section("google_sheets").get("enabled") is True
+        and dropbox.get("prune_inactive") is True,
+    )
 
 
