@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from configparser import ConfigParser
 from dataclasses import dataclass
-from math import isfinite
+from math import ceil, isfinite
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -89,7 +89,7 @@ def _draw_points(
         x, y = pixels(point.lon, point.lat)
         if not (0 <= x < width and 0 <= y < height):
             continue
-        r = max(1, round(point.marker_size * scale / 2))
+        r = max(2, ceil(point.marker_size * scale * 0.75))
         bounds = (x - r, y - r, x + r, y + r)
         if point.marker == "s":
             draw.rectangle(bounds, fill=point.marker_color, outline="black")
@@ -101,8 +101,8 @@ def _draw_points(
             draw.polygon([(x-r, y+d), (x+r, y+d), (x, y-d)], fill=point.marker_color, outline="black")
         elif point.marker in {"+", "x"}:
             d = r if point.marker == "x" else 0
-            draw.line([(x-r, y-d), (x+r, y+d)], fill=point.marker_color, width=2)
-            draw.line([(x+d, y-r), (x-d, y+r)], fill=point.marker_color, width=2)
+            draw.line([(x-r, y-d), (x+r, y+d)], fill=point.marker_color, width=max(3, round(3 * scale)))
+            draw.line([(x+d, y-r), (x-d, y+r)], fill=point.marker_color, width=max(3, round(3 * scale)))
         else:
             draw.ellipse(bounds, fill=point.marker_color, outline="black")
         tx, ty = pixels(point.lon + point.offset_x, point.lat + point.offset_y)
@@ -116,7 +116,7 @@ def _draw_points(
         # Clamp the text to the map and separate it from its marker.
         label_x = min(max(1, tx + r + 2), max(1, width - label_width - stroke_width - 1))
         label_y = min(max(size + 1, ty - r), height - 1)
-        draw.text((label_x, label_y), point.text, font=font, anchor="ls", fill="white",
+        draw.text((label_x, label_y), point.text, font=font, anchor="ls", fill="gold",
                   stroke_width=stroke_width, stroke_fill="black")
     return image
 
