@@ -29,9 +29,11 @@ def remove_older_than(
         try:
             if path.stat().st_mtime >= cutoff:
                 continue
-            removed.append(path)
-            if not dry_run:
+            if dry_run:
+                removed.append(path)
+            else:
                 path.unlink(missing_ok=True)
+                removed.append(path)
         except OSError:
             continue
 
