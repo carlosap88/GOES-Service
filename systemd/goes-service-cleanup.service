@@ -1,8 +1,0 @@
-[Unit]
-Description=GOES Service cleanup
-
-[Service]
-Type=oneshot
-User=ws-modelamiento
-WorkingDirectory=/opt/goes-service/current
-ExecStart=/opt/goes-service/current/.venv/bin/goes-service --config /etc/goes-service/settings.yaml clean
