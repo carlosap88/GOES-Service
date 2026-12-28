@@ -67,6 +67,11 @@ class RequestService:
     def snapshot_valid_for_cleanup(self) -> bool:
         return getattr(self._repository, "snapshot_valid", False) is True
 
+    @property
+    def configuration_valid(self) -> bool:
+        """Indica si la última lectura del repositorio superó la validación."""
+        return getattr(self._repository, "snapshot_valid", True) is True
+
     def resolve_labels(self, reference: str) -> Path:
         resolver = getattr(self._repository, "resolve_labels", None)
         if resolver is None:
