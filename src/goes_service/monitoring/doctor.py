@@ -146,6 +146,27 @@ def _check_processing(settings: Settings) -> list[Check]:
         str(credentials) if credentials else "ruta de credenciales pendiente",
     ))
 
+    if credentials and credentials.is_file() and str(sheets.get("spreadsheet_id") or "").strip():
+        try:
+            from goes_service.application.container import _build_request_service
+
+            request_service = _build_request_service(settings)
+            active_requests = request_service.get_active_requests()
+            valid = request_service.configuration_valid
+            checks.append(Check(
+                "google_sheets:preflight",
+                valid,
+                f"{len(active_requests)} solicitud(es) GOES activa(s)" if valid
+                else "Configuración inválida; revise hojas, encabezados y referencias en el registro",
+            ))
+        except Exception as exc:
+            checks.append(Check("google_sheets:preflight", False, str(exc)))
+    else:
+        checks.append(Check(
+            "google_sheets:preflight", False,
+            "No se pudo validar: revise spreadsheet_id y archivo de credenciales",
+        ))
+
     products = settings.section("products")
     science = {"truecolor", "single_channel", "bands", "band09_alt", "simple_water_vapor"}
     if any(products.get(name, {}).get("enabled") for name in science):
