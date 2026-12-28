@@ -86,11 +86,13 @@ class Downloader:
         Returns:
             0 cuando la ejecución termina correctamente.
             1 cuando no hay escaneos o alguna descarga falla.
+            75 cuando otro proceso mantiene el bloqueo.
             130 cuando la ejecución es interrumpida por el usuario.
         """
 
         if not self.lock.acquire():
-            return 0
+            self.logger.warning("Descarga omitida: otro proceso mantiene el bloqueo.")
+            return 75
 
         try:
             return self._run_locked(at)

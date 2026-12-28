@@ -1,11 +1,10 @@
 [Unit]
-Description=GOES Service cycle every 10 minutes
+Description=GOES Service cycle every 5 minutes
 
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=10min
+OnCalendar=*-*-* *:00/5:00
+AccuracySec=15s
 Persistent=true
-RandomizedDelaySec=20
 
 [Install]
 WantedBy=timers.target

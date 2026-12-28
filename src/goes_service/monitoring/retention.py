@@ -63,6 +63,9 @@ def remove_images_older_than(
             continue
         if path.suffix.lower() not in IMAGE_EXTENSIONS:
             continue
+        # Los alias latest son referencias operativas persistentes.
+        if path.stem.lower().endswith("_latest"):
+            continue
         try:
             if path.stat().st_mtime >= cutoff:
                 continue

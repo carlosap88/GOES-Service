@@ -64,3 +64,23 @@ def test_image_retention_is_case_insensitive_and_ignores_symlinks(tmp_path):
     assert removed == [old]
     assert target.exists()
     assert link.is_symlink()
+
+
+
+def test_latest_alias_is_preserved_even_when_older_than_retention(tmp_path):
+    now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
+    root = tmp_path / "output"
+    latest = _touch(
+        root / "G19" / "Peru" / "G19_TRUECOLOR_latest.png",
+        now - timedelta(days=30),
+    )
+    old_product = _touch(
+        root / "G19" / "Peru" / "old_product.png",
+        now - timedelta(days=1),
+    )
+
+    removed = remove_images_older_than(root, hours=12, now=now)
+
+    assert removed == [old_product]
+    assert latest.exists()
+    assert not old_product.exists()
