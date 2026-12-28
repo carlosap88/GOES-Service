@@ -16,7 +16,7 @@ def _touch(path: Path, *, modified_at: datetime) -> Path:
 
 
 def _done(state: Path, scan_id: str) -> None:
-    marker = state / "DONE" / f"{scan_id}.state"
+    marker = state / "DONE" / f"G19_{scan_id}.state"
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text("done", encoding="utf-8")
 
