@@ -164,3 +164,53 @@ def test_standard_attachment_column_survives_legacy_custom_setting():
             labels_column="ETIQUETAS_LEGADO",
         )
         assert row["labels_attachment"] == "uploads/vraem.ini"
+
+
+def test_ini_supports_individual_text_color_offsets_and_marker_style(tmp_path):
+    from goes_service.products.common.labels import read_labels
+
+    path = tmp_path / "custom_style.ini"
+    path.write_text(
+        "[label_1]\n"
+        "label = SPLP\n"
+        "lon = -76.99947\n"
+        "lat = -12.15740\n"
+        "x_offset = 0.005\n"
+        "y_offset = 0.005\n"
+        "size = 11\n"
+        "color = gold\n"
+        "marker_type = o\n"
+        "marker_color = red\n"
+        "marker_size = 7\n",
+        encoding="utf-8",
+    )
+
+    point = read_labels(path)[0]
+    assert point.text == "SPLP"
+    assert point.lon == -76.99947
+    assert point.lat == -12.15740
+    assert point.offset_x == 0.005
+    assert point.offset_y == 0.005
+    assert point.font_size == 11
+    assert point.text_color == (255, 215, 0, 255)
+    assert point.marker == "o"
+    assert point.marker_color == (255, 0, 0, 255)
+    assert point.marker_size == 7
+
+
+def test_ini_keeps_legacy_defaults_and_accepts_extended_markers(tmp_path):
+    from goes_service.products.common.labels import read_labels
+
+    path = tmp_path / "legacy_and_extended.ini"
+    path.write_text(
+        "[legacy]\nlabel=OLD\nlon=-75\nlat=0\n\n"
+        "[star]\nlabel=NEW\nlon=-74\nlat=1\nmarker_type=*\ncolor=cyan\n",
+        encoding="utf-8",
+    )
+
+    legacy, extended = read_labels(path)
+    assert legacy.text_color == (255, 215, 0, 255)
+    assert legacy.marker == "o"
+    assert legacy.offset_x == 0.05
+    assert extended.marker == "*"
+    assert extended.text_color == (0, 255, 255, 255)
