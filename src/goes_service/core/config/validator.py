@@ -187,7 +187,7 @@ def _validate_retention(settings: Settings) -> None:
         if value is not None and not isinstance(value, bool):
             raise ConfigurationError(f"retention.{key} debe ser true o false")
 
-    for key in ("output_hours", "netcdf_max_age_hours", "temp_hours", "logs_days"):
+    for key in ("output_hours", "netcdf_max_age_hours", "netcdf_scans", "temp_hours", "logs_days"):
         value = retention.get(key)
         if value is not None and (type(value) is not int or value < 1):
             raise ConfigurationError(f"retention.{key} debe ser un entero positivo")
