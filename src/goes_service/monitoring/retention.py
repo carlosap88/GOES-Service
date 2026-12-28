@@ -84,7 +84,12 @@ def cleanup_goes_storage(
         netcdf_files = sorted(input_root.rglob("*.nc"))
         for netcdf in netcdf_files:
             scan_id = extract_scan_id(netcdf.name)
-            if not scan_id or not (state_root / "DONE" / f"{scan_id}.state").is_file():
+            done_dir = state_root / "DONE"
+            is_done = (
+                (done_dir / f"{scan_id}.state").is_file()
+                or any(done_dir.glob(f"*_{scan_id}.state"))
+            )
+            if not scan_id or not is_done:
                 continue
 
             sidecar = Path(f"{netcdf}.aux.xml")
