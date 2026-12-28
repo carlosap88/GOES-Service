@@ -69,6 +69,9 @@ class GoogleSheetsRepository:
         self._config = config
         self._spreadsheet: gspread.Spreadsheet | None = None
         self._drive_labels: DriveLabels | None = None
+        self.snapshot_valid = False
+        self.configuration_valid = False
+        self._invalid_configuration = False
 
     def connect(self) -> None:
         """Establece la conexión con Google Sheets."""
@@ -111,6 +114,7 @@ class GoogleSheetsRepository:
         """
 
         self.snapshot_valid = False
+        self.configuration_valid = False
         self._invalid_configuration = False
         requests = self._configured_products()
         domains = self._read_records(self._config.domains_sheet)
@@ -135,11 +139,18 @@ class GoogleSheetsRepository:
             if self._text(row.get("PRODUCTO_ID"))
         }
 
-        if len(domains_by_id) != len(domains) or len(products_by_id) != len(products):
-            self._invalid_configuration = True
-        if not domains_by_id or not products_by_id or any(
-            "ACTIVO" not in row and "ESTADO" not in row for row in products
-        ):
+        structural_errors = (
+            len(domains_by_id) != len(domains)
+            or len(products_by_id) != len(products)
+            or not domains_by_id
+            or not products_by_id
+            or any(
+                "ACTIVO" not in row and "ESTADO" not in row
+                for row in products
+            )
+        )
+        self.configuration_valid = not structural_errors
+        if structural_errors:
             self._invalid_configuration = True
 
         active_requests: list[dict[str, Any]] = []
