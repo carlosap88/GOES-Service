@@ -264,7 +264,13 @@ class GoogleSheetsRepository:
         except GoogleSheetsRepositoryError as exc:
             if name not in alternatives or not isinstance(exc.__cause__, gspread.WorksheetNotFound):
                 raise
-            return self._read_records(alternatives[name])
+            alternative = alternatives[name]
+            log.warning(
+                "La pestaña configurada %r no existe; se intentará usar %r.",
+                name,
+                alternative,
+            )
+            return self._read_records(alternative)
 
     def _read_records(self, worksheet_name: str) -> list[dict[str, Any]]:
         """Lee una hoja y devuelve sus filas como diccionarios."""
@@ -276,19 +282,33 @@ class GoogleSheetsRepository:
             rows = worksheet.get_all_records()
             required = {
                 self._config.requests_sheet: {"DOMINIO_ID", "ESTADO"},
+                "SOLICITUDES": {"DOMINIO_ID", "ESTADO"},
+                "PRODUCTOS_CONFIGURADOS": {"DOMINIO_ID", "ESTADO"},
                 self._config.domains_sheet: {"DOMINIO_ID", "NOMBRE", "ESTADO"},
                 self._config.products_sheet: {"PRODUCTO_ID"},
                 "DETALLE_PRODUCTOS": {"DETALLE_ID", "CONFIGURACION_ID", "PRODUCTO_ID", "ESTADO"},
             }.get(worksheet_name, set())
             if required:
                 headers = set(rows[0]) if rows else set(worksheet.row_values(1))
-                if not required.issubset(headers):
-                    raise ValueError(f"Columnas requeridas ausentes en {worksheet_name!r}")
+                missing = sorted(required - headers)
+                if missing:
+                    raise GoogleSheetsRepositoryError(
+                        f"La hoja {worksheet_name!r} existe, pero faltan columnas requeridas: "
+                        + ", ".join(missing)
+                    )
             return rows
 
         except gspread.WorksheetNotFound as exc:
+            try:
+                available = sorted(item.title for item in spreadsheet.worksheets())
+            except Exception:
+                available = []
+            suffix = (
+                " Pestañas disponibles: " + ", ".join(available)
+                if available else " No se pudieron enumerar las pestañas disponibles."
+            )
             raise GoogleSheetsRepositoryError(
-                f"No existe la hoja {worksheet_name!r}"
+                f"No existe la hoja {worksheet_name!r}.{suffix}"
             ) from exc
 
         except Exception as exc:
