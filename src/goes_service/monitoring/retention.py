@@ -112,6 +112,8 @@ def cleanup_goes_storage(
 
         # Limpia sidecars huérfanos que ya no tienen su .nc, si el escaneo terminó.
         for sidecar in input_root.rglob("*.nc.aux.xml"):
+            if sidecar in removed_aux:
+                continue
             scan_id = extract_scan_id(sidecar.name)
             if not _has_done_marker(state_root, scan_id):
                 continue
