@@ -13,7 +13,7 @@ from goes_service.core.config import load_settings
 from goes_service.core.locking import ProcessLock
 from goes_service.core.logging import configure_logging
 from goes_service.monitoring.doctor import run_doctor
-from goes_service.monitoring.retention import remove_older_than
+from goes_service.monitoring.retention import cleanup_goes_storage, remove_older_than
 from goes_service.monitoring.status import status_payload
 from goes_service.monitoring.terminal import (
     console,
@@ -119,6 +119,21 @@ def main(argv=None):
             removed = []
             removed += remove_older_than(s.path("temp"), timedelta(hours=int(retention.get("temp_hours", 24))), dry_run=args.dry_run)
             removed += remove_older_than(s.path("logs"), timedelta(days=int(retention.get("logs_days", 30))), dry_run=args.dry_run)
+
+            storage = cleanup_goes_storage(
+                s.path("input"),
+                s.path("output"),
+                s.path("state"),
+                output_hours=int(retention.get("output_hours", 12)),
+                dry_run=args.dry_run,
+            )
+            for category, paths in storage.items():
+                removed.extend(paths)
+                console.print(
+                    f"[cyan]{category}:[/cyan] {len(paths)} archivo(s) "
+                    f"{'para eliminar' if args.dry_run else 'eliminado(s)'}"
+                )
+
             if removed:
                 for path in removed:
                     console.print(f"[green]✓[/green] {path}")
