@@ -11,6 +11,16 @@ IMAGE_EXTENSIONS = frozenset({
 })
 
 
+def _has_done_marker(state_root: Path, scan_id: str | None) -> bool:
+    if not scan_id:
+        return False
+    done_dir = state_root / "DONE"
+    return (
+        (done_dir / f"{scan_id}.state").is_file()
+        or any(done_dir.glob(f"*_{scan_id}.state"))
+    )
+
+
 def remove_older_than(
     root: Path,
     age: timedelta,
@@ -84,12 +94,7 @@ def cleanup_goes_storage(
         netcdf_files = sorted(input_root.rglob("*.nc"))
         for netcdf in netcdf_files:
             scan_id = extract_scan_id(netcdf.name)
-            done_dir = state_root / "DONE"
-            is_done = (
-                (done_dir / f"{scan_id}.state").is_file()
-                or any(done_dir.glob(f"*_{scan_id}.state"))
-            )
-            if not scan_id or not is_done:
+            if not _has_done_marker(state_root, scan_id):
                 continue
 
             sidecar = Path(f"{netcdf}.aux.xml")
@@ -103,6 +108,18 @@ def cleanup_goes_storage(
                     netcdf.unlink(missing_ok=True)
             except OSError:
                 # Se continúa con los demás canales aunque un archivo esté ocupado.
+                continue
+
+        # Limpia sidecars huérfanos que ya no tienen su .nc, si el escaneo terminó.
+        for sidecar in input_root.rglob("*.nc.aux.xml"):
+            scan_id = extract_scan_id(sidecar.name)
+            if not _has_done_marker(state_root, scan_id):
+                continue
+            try:
+                removed_aux.append(sidecar)
+                if not dry_run:
+                    sidecar.unlink(missing_ok=True)
+            except OSError:
                 continue
 
     if not dry_run:
