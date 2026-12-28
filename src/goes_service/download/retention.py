@@ -108,15 +108,18 @@ class NetcdfRetentionCleaner:
 
         for netcdf in plan["netcdf"]:
             sidecar = Path(f"{netcdf}.aux.xml")
+            scan_id = extract_scan_id(netcdf.name)
             try:
-                if sidecar in plan["aux"] and sidecar.exists():
+                if sidecar in plan["aux"] and sidecar.is_file():
                     sidecar.unlink()
                     deleted_files += 1
-                netcdf.unlink(missing_ok=True)
-                deleted_files += 1
-                scan_id = extract_scan_id(netcdf.name)
-                if scan_id:
-                    cleaned_scan_ids.add(scan_id)
+                    if scan_id:
+                        cleaned_scan_ids.add(scan_id)
+                if netcdf.is_file():
+                    netcdf.unlink()
+                    deleted_files += 1
+                    if scan_id:
+                        cleaned_scan_ids.add(scan_id)
             except OSError:
                 self.logger.exception(
                     "No se pudo eliminar el NetCDF/auxiliar retenido: %s", netcdf
