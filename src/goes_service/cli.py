@@ -7,17 +7,21 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from goes_service import __version__
+from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.application.container import build_container
 from goes_service.application.download_factory import build_native_download_provider
-from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.application.orchestrator import Orchestrator
 from goes_service.core.config import load_settings
-from goes_service.core.locking import ProcessLock
 from goes_service.core.errors import ConfigurationError, LockError
+from goes_service.core.locking import ProcessLock
 from goes_service.core.logging import configure_logging
-from goes_service.monitoring.doctor import run_doctor
 from goes_service.download.retention import NetcdfRetentionCleaner
-from goes_service.monitoring.retention import remove_images_older_than, remove_older_than
+from goes_service.download.utils import extract_scan_id
+from goes_service.monitoring.doctor import run_doctor
+from goes_service.monitoring.retention import (
+    remove_images_older_than,
+    remove_older_than,
+)
 from goes_service.monitoring.status import status_payload
 from goes_service.monitoring.terminal import (
     console,
@@ -91,7 +95,10 @@ def _run_cleanup(s, args, lock):
     """Ejecuta la retención sin construir el contenedor ni acceder a Sheets."""
     retention = s.section("retention")
     if not bool(retention.get("enabled", True)):
-        console.print("[yellow]La retención está deshabilitada; no se modificó ningún archivo.[/yellow]")
+        console.print(
+            "[yellow]La retención está deshabilitada; "
+            "no se modificó ningún archivo.[/yellow]"
+        )
         return 0
 
     timeout = args.lock_timeout if args.wait_for_lock else 0
@@ -128,8 +135,13 @@ def _run_cleanup(s, args, lock):
 
             netcdf_plan = {"netcdf": [], "aux": []}
             netcdf_deleted = netcdf_scans = 0
-            provider_type = str(s.section("provider").get("type", "")).strip().lower()
-            if bool(retention.get("netcdf_enabled", True)) and provider_type == "native_noaa":
+            provider_type = str(
+                s.section("provider").get("type", "")
+            ).strip().lower()
+            if (
+                bool(retention.get("netcdf_enabled", True))
+                and provider_type == "native_noaa"
+            ):
                 native_provider = build_native_download_provider(s)
                 cleaner = NetcdfRetentionCleaner(
                     native_provider.config,
@@ -137,9 +149,9 @@ def _run_cleanup(s, args, lock):
                 )
                 netcdf_plan = cleaner.plan()
                 if dry_run:
-                    from goes_service.download.utils import extract_scan_id
-
-                    netcdf_deleted = len(netcdf_plan["netcdf"]) + len(netcdf_plan["aux"])
+                    netcdf_deleted = (
+                        len(netcdf_plan["netcdf"]) + len(netcdf_plan["aux"])
+                    )
                     netcdf_scans = len({
                         scan_id
                         for path in (*netcdf_plan["netcdf"], *netcdf_plan["aux"])
@@ -149,17 +161,31 @@ def _run_cleanup(s, args, lock):
                     netcdf_deleted, netcdf_scans = cleaner.clean()
 
             action = "para eliminar" if dry_run else "eliminado(s)"
-            console.print(f"[cyan]Imágenes antiguas ({output_hours} h):[/cyan] {len(images)} archivo(s) {action}")
-            console.print(f"[cyan]NetCDF y auxiliares:[/cyan] {netcdf_deleted} archivo(s), {netcdf_scans} escaneo(s) {action}")
-            console.print(f"[cyan]Temporales y logs antiguos:[/cyan] {len(removed)} archivo(s) {action}")
+            console.print(
+                f"[cyan]Imágenes antiguas ({output_hours} h):[/cyan] "
+                f"{len(images)} archivo(s) {action}"
+            )
+            console.print(
+                f"[cyan]NetCDF y auxiliares:[/cyan] {netcdf_deleted} "
+                f"archivo(s), {netcdf_scans} escaneo(s) {action}"
+            )
+            console.print(
+                f"[cyan]Temporales y logs antiguos:[/cyan] "
+                f"{len(removed)} archivo(s) {action}"
+            )
 
-            report_paths = [*images, *removed, *netcdf_plan["netcdf"], *netcdf_plan["aux"]]
+            report_paths = [*images, *removed]
+            if dry_run:
+                report_paths.extend(netcdf_plan["netcdf"])
+                report_paths.extend(netcdf_plan["aux"])
             for path in report_paths:
                 console.print(f"[green]✓[/green] {path}")
             if not report_paths:
                 console.print("[yellow]Nada que eliminar.[/yellow]")
             if dry_run:
-                console.print("[bold yellow]Simulación: no se eliminó ningún archivo.[/bold yellow]")
+                console.print(
+                    "[bold yellow]Simulación: no se eliminó ningún archivo.[/bold yellow]"
+                )
             return 0
     except LockError as exc:
         console.print(str(exc), markup=False)
