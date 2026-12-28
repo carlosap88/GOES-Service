@@ -162,6 +162,11 @@ class ProcessingService:
         target = domain.strip().casefold() if domain else None
         self.cleanup_snapshot_valid = False
         requests = self.request_service.get_active_requests()
+        if not self.request_service.configuration_valid:
+            raise ValueError(
+                "La configuración de Google Sheets no superó la validación. "
+                "Revise los errores de hojas, encabezados y referencias en el registro."
+            )
         eligible = 0
         for request in requests:
             if target and target not in {

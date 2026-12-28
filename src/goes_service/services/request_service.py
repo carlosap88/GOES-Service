@@ -50,7 +50,12 @@ class RequestService:
         Las solicitudes se ordenan por prioridad.
         """
 
-        requests = self._repository.get_active_requests()
+        try:
+            requests = self._repository.get_active_requests()
+        except Exception as exc:
+            raise ValueError(
+                f"Prevalidación de Google Sheets fallida: {exc}"
+            ) from exc
 
         goes_requests = [
             dict(request, priority=self._priority(request.get("priority")))
@@ -66,6 +71,15 @@ class RequestService:
     @property
     def snapshot_valid_for_cleanup(self) -> bool:
         return getattr(self._repository, "snapshot_valid", False) is True
+
+    @property
+    def configuration_valid(self) -> bool:
+        """Indica si las hojas y su estructura permiten procesar solicitudes."""
+        return getattr(
+            self._repository,
+            "configuration_valid",
+            getattr(self._repository, "snapshot_valid", True),
+        ) is True
 
     def resolve_labels(self, reference: str) -> Path:
         resolver = getattr(self._repository, "resolve_labels", None)

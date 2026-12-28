@@ -1,4 +1,4 @@
-# GOES Service v2.1.0
+# GOES Service v2.1.1
 
 Servicio de la DIRMA para descargar datos NOAA GOES-19, detectar escaneos ABI completos y procesar productos satelitales. Consulte [el catálogo de productos](src/goes_service/products/PRODUCT_CATALOG.md) y [el plan de desarrollo](ROADMAP.md).
 
@@ -32,7 +32,7 @@ La configuración de ejemplo usa rutas locales, NOAA como proveedor y el manifie
 
 ## Procesamiento científico
 
-El flujo operativo genera productos para las solicitudes activas de Google Sheets. Configure una copia de `config/settings.example.yaml` dentro de `config/`, active `google_sheets` e indique el ID de su hoja y la ruta del JSON de la cuenta de servicio. Comparta la hoja con dicha cuenta. Mantenga el JSON fuera del control de versiones. El servicio utiliza las pestañas `SOLICITUDES`, `DOMINIOS` y `CATALOGO_PRODUCTOS` por defecto.
+El flujo operativo genera productos para las solicitudes activas de Google Sheets. Configure una copia de `config/settings.example.yaml` dentro de `config/`, active `google_sheets` e indique el ID de su hoja y la ruta del JSON de la cuenta de servicio. Comparta la hoja con dicha cuenta. Mantenga el JSON fuera del control de versiones. El servicio utiliza las pestañas `PRODUCTOS_CONFIGURADOS`, `DOMINIOS` y `CATALOGO_PRODUCTOS` por defecto. `DETALLE_PRODUCTOS` es opcional. El comando `doctor` verifica la conexión real, las pestañas, los encabezados y la consistencia de las referencias antes de ejecutar el ciclo.
 
 Ejecute `goes-service --config config/settings.site.yaml doctor` y luego `run --dry-run --skip-download` con la misma opción global. Para el procesamiento cartográfico, verifique las paletas CPT, la leyenda y los límites requeridos por cada producto. Cartopy y PySpectral pueden necesitar acceso a sus recursos en la primera ejecución.
 

@@ -54,6 +54,8 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
     processing.products.update({"single_channel": {"enabled": True}, "truecolor": {"enabled": True}})
 
     assert processing.enabled_products() == ["goes_truecolor@peru", "goes_ch10@fulldisk"]
+    assert processing.request_service.configuration_valid is True
+    assert processing.request_service.snapshot_valid_for_cleanup is False
     assert "INVALIDA" in caplog.text and "TOP" in caplog.text
     assert "RGB-NATIVO" in caplog.text and "grilla nativa ABI" in caplog.text
 
