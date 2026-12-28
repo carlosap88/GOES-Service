@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.1 - 2026-12-28
+
+- Alinea la retención operacional: NetCDF e imágenes 12 h, temporales 6 h y logs 15 días.
+- Preserva los alias `*_latest` durante la limpieza de imágenes.
+- Valida los parámetros de retención al cargar la configuración.
+- Habilita el respaldo NOAA en orden GOES-19, GOES-16 y GOES-18.
+- Evita reportar como exitosa una descarga omitida por bloqueo ocupado.
+- Alinea el timer del repositorio con la frecuencia operacional de cinco minutos.
+- Evita que un fallo de limpieza posterior marque como fallido un ciclo de procesamiento correcto.
+
+
 ## 2.1.0 - 2026-07-21
 
 - Descubrimiento basado en marcadores `*.ready`.
