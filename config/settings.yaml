@@ -250,8 +250,13 @@ publishers:
 
 retention:
   enabled: true
-  input_days: 3
-  output_days: 30
+
+  # Conserva imágenes operativas recientes en paths.output.
+  # La antigüedad se calcula con la fecha de modificación del archivo.
+  output_hours: 12
+
+  # Los NetCDF y sus .nc.aux.xml se eliminan en todas las bandas
+  # únicamente cuando el escaneo tiene marcador de procesamiento DONE.
   temp_hours: 24
   logs_days: 30
 
