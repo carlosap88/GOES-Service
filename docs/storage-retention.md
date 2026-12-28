@@ -7,6 +7,7 @@
 - Auxiliares `.nc.aux.xml`: eliminar junto con el NetCDF correspondiente. Los sidecars huérfanos solo se eliminan si su escaneo está marcado DONE y venció la retención.
 - Escaneos READY, PROCESSING, ERROR o sin marcador DONE: se preservan.
 - Los enlaces simbólicos no se siguen ni se eliminan.
+- El archivo `runtime/goes-service.lock` puede permanecer vacío y existir entre ejecuciones: `filelock` mantiene el bloqueo a nivel del sistema operativo. No se debe borrar manualmente.
 - `retention.enabled: false` deshabilita toda la limpieza.
 
 ## Ejecución manual
