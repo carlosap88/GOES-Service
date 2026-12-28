@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 - 2026-12-28
+
+- Prevalidación de la instantánea de Google Sheets antes de preparar ejecuciones GOES.
+- El ciclo se detiene cuando la configuración leída contiene referencias o estructura inválidas.
+- `doctor` comprueba conexión, pestañas, encabezados y consistencia de solicitudes mediante la lectura real de Google Sheets.
+- Se mantiene `PRODUCTOS_CONFIGURADOS` como hoja principal y `DETALLE_PRODUCTOS` como opcional.
+- Pruebas unitarias para la validez de la instantánea y el bloqueo de ejecuciones.
+
 ## 2.1.0 - 2026-07-21
 
 - Descubrimiento basado en marcadores `*.ready`.
