@@ -2,19 +2,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 
 from goes_service import __version__
-from goes_service.application.container import build_container
 from goes_service.adapters.providers.native import NativeDownloadProvider
+from goes_service.application.container import build_container
+from goes_service.application.download_factory import build_native_download_provider
 from goes_service.application.orchestrator import Orchestrator
 from goes_service.core.config import load_settings
-from goes_service.core.locking import ProcessLock
 from goes_service.core.errors import ConfigurationError, LockError
+from goes_service.core.locking import ProcessLock
 from goes_service.core.logging import configure_logging
+from goes_service.download.retention import NetcdfRetentionCleaner
+from goes_service.download.utils import extract_scan_id
 from goes_service.monitoring.doctor import run_doctor
-from goes_service.monitoring.retention import remove_older_than
+from goes_service.monitoring.retention import (
+    remove_images_older_than,
+    remove_older_than,
+)
 from goes_service.monitoring.status import status_payload
 from goes_service.monitoring.terminal import (
     console,
@@ -43,6 +50,18 @@ def parser():
     for name in ("run", "discover", "process", "clean"):
         q = sub.add_parser(name)
         q.add_argument("--dry-run", action="store_true")
+        if name == "clean":
+            q.add_argument(
+                "--wait-for-lock",
+                action="store_true",
+                help="espera a que termine otro proceso GOES antes de limpiar",
+            )
+            q.add_argument(
+                "--lock-timeout",
+                type=float,
+                default=3600,
+                help="segundos máximos de espera cuando se usa --wait-for-lock",
+            )
         if name == "run":
             q.add_argument("--skip-download", action="store_true")
             selection = q.add_mutually_exclusive_group()
@@ -69,6 +88,111 @@ def parser():
     sub.add_parser("version")
     sub.add_parser("recover")
     return p
+
+
+
+def _run_cleanup(s, args, lock):
+    """Ejecuta la retención sin construir el contenedor ni acceder a Sheets."""
+    retention = s.section("retention")
+    if not bool(retention.get("enabled", True)):
+        console.print(
+            "[yellow]La retención está deshabilitada; "
+            "no se modificó ningún archivo.[/yellow]"
+        )
+        return 0
+
+    timeout = args.lock_timeout if args.wait_for_lock else 0
+    if timeout < 0:
+        console.print("--lock-timeout no puede ser negativo.", markup=False)
+        return 2
+
+    try:
+        with ProcessLock(lock, timeout=timeout):
+            print_banner("clean")
+            dry_run = args.dry_run
+            removed = []
+            removed.extend(
+                remove_older_than(
+                    s.path("temp"),
+                    timedelta(hours=int(retention.get("temp_hours", 24))),
+                    dry_run=dry_run,
+                )
+            )
+            removed.extend(
+                remove_older_than(
+                    s.path("logs"),
+                    timedelta(days=int(retention.get("logs_days", 30))),
+                    dry_run=dry_run,
+                )
+            )
+
+            output_hours = int(retention.get("output_hours", 12))
+            images = remove_images_older_than(
+                s.path("output"),
+                hours=output_hours,
+                dry_run=dry_run,
+            )
+
+            netcdf_plan = {"netcdf": [], "aux": []}
+            netcdf_deleted = netcdf_scans = 0
+            provider_type = str(
+                s.section("provider").get("type", "")
+            ).strip().lower()
+            if (
+                bool(retention.get("netcdf_enabled", True))
+                and provider_type == "native_noaa"
+            ):
+                native_provider = build_native_download_provider(s)
+                cleaner = NetcdfRetentionCleaner(
+                    native_provider.config,
+                    logging.getLogger("goes_service.retention"),
+                )
+                netcdf_plan = cleaner.plan()
+                if dry_run:
+                    netcdf_deleted = (
+                        len(netcdf_plan["netcdf"]) + len(netcdf_plan["aux"])
+                    )
+                    netcdf_scans = len({
+                        scan_id
+                        for path in (*netcdf_plan["netcdf"], *netcdf_plan["aux"])
+                        if (scan_id := extract_scan_id(path.name)) is not None
+                    })
+                else:
+                    netcdf_deleted, netcdf_scans = cleaner.clean()
+
+            action = "para eliminar" if dry_run else "eliminado(s)"
+            console.print(
+                f"[cyan]Imágenes antiguas ({output_hours} h):[/cyan] "
+                f"{len(images)} archivo(s) {action}"
+            )
+            console.print(
+                f"[cyan]NetCDF y auxiliares:[/cyan] {netcdf_deleted} "
+                f"archivo(s), {netcdf_scans} escaneo(s) {action}"
+            )
+            console.print(
+                f"[cyan]Temporales y logs antiguos:[/cyan] "
+                f"{len(removed)} archivo(s) {action}"
+            )
+
+            report_paths = [*images, *removed]
+            if dry_run:
+                report_paths.extend(netcdf_plan["netcdf"])
+                report_paths.extend(netcdf_plan["aux"])
+            for path in report_paths:
+                console.print(f"[green]✓[/green] {path}")
+            if not report_paths:
+                console.print("[yellow]Nada que eliminar.[/yellow]")
+            if dry_run:
+                console.print(
+                    "[bold yellow]Simulación: no se eliminó ningún archivo.[/bold yellow]"
+                )
+            return 0
+    except LockError as exc:
+        console.print(str(exc), markup=False)
+        return 2
+    except (OSError, ValueError, ConfigurationError) as exc:
+        console.print(f"No se pudo completar la limpieza: {exc}", markup=False)
+        return 2
 
 
 def main(argv=None):
@@ -162,6 +286,10 @@ def main(argv=None):
     lock_value = s.section("service").get("lock_file", "./runtime/goes-service.lock")
     lock = s.resolve_path(lock_value)
     configure_logging(s.path("logs"), str(s.section("service").get("log_level", "INFO")))
+
+    if args.command == "clean":
+        return _run_cleanup(s, args, lock)
+
     c = build_container(s)
     if args.command == "status":
         console.print_json(json.dumps(status_payload(c), default=str))
@@ -231,18 +359,6 @@ def main(argv=None):
         if args.command == "recover":
             recovered = c.processing_service.recover()
             console.print(f"Escaneos interrumpidos recuperados: {len(recovered)}")
-            return 0
-        if args.command == "clean":
-            print_banner("clean")
-            retention = s.section("retention")
-            removed = []
-            removed += remove_older_than(s.path("temp"), timedelta(hours=int(retention.get("temp_hours", 24))), dry_run=args.dry_run)
-            removed += remove_older_than(s.path("logs"), timedelta(days=int(retention.get("logs_days", 30))), dry_run=args.dry_run)
-            if removed:
-                for path in removed:
-                    console.print(f"[green]✓[/green] {path}")
-            else:
-                console.print("[yellow]Nada que eliminar.[/yellow]")
             return 0
     return 0
 
