@@ -16,6 +16,34 @@ class UnavailableRepository:
     def get_active_requests(self):
         raise RuntimeError("No se pudo conectar con Google Sheets")
 
+class ConfigurationRepository:
+    def __init__(self, *, snapshot_valid, configuration_valid):
+        self.snapshot_valid = snapshot_valid
+        self.configuration_valid = configuration_valid
+
+    def get_active_requests(self):
+        return []
+
+
+def test_configuration_validity_is_independent_from_snapshot_integrity():
+    service = RequestService(
+        ConfigurationRepository(snapshot_valid=False, configuration_valid=True)
+    )
+    service.get_active_requests()
+
+    assert service.configuration_valid is True
+    assert service.snapshot_valid_for_cleanup is False
+
+
+def test_invalid_configuration_blocks_even_when_snapshot_is_valid():
+    service = RequestService(
+        ConfigurationRepository(snapshot_valid=True, configuration_valid=False)
+    )
+    service.get_active_requests()
+
+    assert service.configuration_valid is False
+    assert service.snapshot_valid_for_cleanup is True
+
 
 def test_request_service_reports_valid_snapshot():
     service = RequestService(SnapshotRepository(True))
