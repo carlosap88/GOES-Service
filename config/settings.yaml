@@ -267,6 +267,12 @@ animation:
 
 retention:
   enabled: true
+
+  # Conserva imágenes recientes por fecha de modificación en paths.output.
+  output_hours: 12
+
+  # NetCDF y .nc.aux.xml: eliminar solo escaneos DONE con más de 12 h.
+  # READY, PROCESSING, ERROR y escaneos sin DONE se conservan.
   netcdf_enabled: true
   netcdf_max_age_hours: 12
   input_days: 3
