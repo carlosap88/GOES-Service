@@ -14,6 +14,11 @@ class SnapshotRepository:
         return []
 
 
+class UnavailableRepository:
+    def get_active_requests(self):
+        raise RuntimeError("No se pudo conectar con Google Sheets")
+
+
 def test_request_service_reports_valid_snapshot():
     service = RequestService(SnapshotRepository(True))
     service.get_active_requests()
@@ -24,6 +29,12 @@ def test_request_service_reports_invalid_snapshot():
     service = RequestService(SnapshotRepository(False))
     service.get_active_requests()
     assert service.configuration_valid is False
+
+
+def test_request_service_wraps_connection_errors():
+    service = RequestService(UnavailableRepository())
+    with pytest.raises(ValueError, match="Prevalidación de Google Sheets fallida"):
+        service.get_active_requests()
 
 
 def test_processing_preflight_rejects_invalid_snapshot_before_execution():
