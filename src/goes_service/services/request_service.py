@@ -74,8 +74,12 @@ class RequestService:
 
     @property
     def configuration_valid(self) -> bool:
-        """Indica si la última lectura del repositorio superó la validación."""
-        return getattr(self._repository, "snapshot_valid", True) is True
+        """Indica si las hojas y su estructura permiten procesar solicitudes."""
+        return getattr(
+            self._repository,
+            "configuration_valid",
+            getattr(self._repository, "snapshot_valid", True),
+        ) is True
 
     def resolve_labels(self, reference: str) -> Path:
         resolver = getattr(self._repository, "resolve_labels", None)
