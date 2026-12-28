@@ -50,7 +50,12 @@ class RequestService:
         Las solicitudes se ordenan por prioridad.
         """
 
-        requests = self._repository.get_active_requests()
+        try:
+            requests = self._repository.get_active_requests()
+        except Exception as exc:
+            raise ValueError(
+                f"Prevalidación de Google Sheets fallida: {exc}"
+            ) from exc
 
         goes_requests = [
             dict(request, priority=self._priority(request.get("priority")))
