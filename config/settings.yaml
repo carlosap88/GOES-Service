@@ -56,6 +56,12 @@ provider:
     - name: "GOES-19"
       code: "G19"
       bucket: "noaa-goes19"
+    - name: "GOES-16"
+      code: "G16"
+      bucket: "noaa-goes16"
+    - name: "GOES-18"
+      code: "G18"
+      bucket: "noaa-goes18"
 
   # Conjunto ABI completo requerido por productos individuales y multiespectrales.
   required_channels:
@@ -275,10 +281,8 @@ retention:
   # READY, PROCESSING, ERROR y escaneos sin DONE se conservan.
   netcdf_enabled: true
   netcdf_max_age_hours: 12
-  input_days: 3
-  output_days: 30
-  temp_hours: 24
-  logs_days: 30
+  temp_hours: 6
+  logs_days: 15
 
 
 # =============================================================================
