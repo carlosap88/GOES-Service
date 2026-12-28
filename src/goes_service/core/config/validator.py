@@ -178,6 +178,21 @@ def _validate_provider(settings: Settings) -> None:
             ) from exc
 
 
+def _validate_retention(settings: Settings) -> None:
+    """Valida los interruptores y periodos de retención."""
+
+    retention = settings.section("retention")
+    for key in ("enabled", "netcdf_enabled"):
+        value = retention.get(key)
+        if value is not None and not isinstance(value, bool):
+            raise ConfigurationError(f"retention.{key} debe ser true o false")
+
+    for key in ("output_hours", "netcdf_max_age_hours", "temp_hours", "logs_days"):
+        value = retention.get(key)
+        if value is not None and (type(value) is not int or value < 1):
+            raise ConfigurationError(f"retention.{key} debe ser un entero positivo")
+
+
 def validate_settings(settings: Settings) -> None:
     """Valida la configuración completa del servicio."""
 
@@ -208,4 +223,5 @@ def validate_settings(settings: Settings) -> None:
         settings.path(path_name)
 
     _validate_provider(settings)
+    _validate_retention(settings)
     _validate_domains(settings)
