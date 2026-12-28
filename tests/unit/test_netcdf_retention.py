@@ -224,3 +224,33 @@ def test_removes_orphan_aux_only_when_scan_is_done_and_expired(tmp_path):
     assert cleaner.plan(now=now)["aux"] == [orphan]
     assert cleaner.clean(now=now) == (1, 1)
     assert not orphan.exists()
+
+
+
+def test_preserves_orphan_aux_without_done_marker(tmp_path):
+    config = replace(_config(tmp_path), netcdf_max_age_hours=12)
+    now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
+    scan_id = (now - timedelta(hours=13)).strftime("%Y%j%H%M%S") + "0"
+    netcdf = _netcdf(config, scan_id)
+    orphan = _sidecar(netcdf)
+    netcdf.unlink()
+
+    cleaner = NetcdfRetentionCleaner(config, logging.getLogger("test"))
+    assert cleaner.plan(now=now)["aux"] == []
+    assert cleaner.clean(now=now) == (0, 0)
+    assert orphan.exists()
+
+
+def test_removes_orphan_aux_with_satellite_prefixed_done_marker(tmp_path):
+    config = replace(_config(tmp_path), netcdf_max_age_hours=12)
+    now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
+    scan_id = (now - timedelta(hours=13)).strftime("%Y%j%H%M%S") + "0"
+    netcdf = _netcdf(config, scan_id)
+    orphan = _sidecar(netcdf)
+    netcdf.unlink()
+    _done(config, f"G19_{scan_id}")
+
+    cleaner = NetcdfRetentionCleaner(config, logging.getLogger("test"))
+    assert cleaner.plan(now=now)["aux"] == [orphan]
+    assert cleaner.clean(now=now) == (1, 1)
+    assert not orphan.exists()
