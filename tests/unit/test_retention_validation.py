@@ -16,6 +16,8 @@ from goes_service.core.errors import ConfigurationError
         ("netcdf_enabled", 1),
         ("output_hours", 0),
         ("netcdf_max_age_hours", -1),
+        ("netcdf_scans", 0),
+        ("netcdf_scans", "8"),
         ("temp_hours", 1.5),
         ("logs_days", "15"),
     ],
@@ -38,6 +40,7 @@ def test_accepts_operational_retention_values():
                 "output_hours": 12,
                 "netcdf_enabled": True,
                 "netcdf_max_age_hours": 12,
+                "netcdf_scans": 8,
                 "temp_hours": 6,
                 "logs_days": 15,
             }
