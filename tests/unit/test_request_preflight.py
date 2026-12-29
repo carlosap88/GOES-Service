@@ -76,9 +76,7 @@ def test_request_service_reports_invalid_snapshot():
 def test_request_service_wraps_connection_errors():
     service = RequestService(UnavailableRepository())
 
-    with pytest.raises(
-        ValueError, match="Prevalidación de Google Sheets fallida"
-    ):
+    with pytest.raises(ValueError, match="Prevalidación de Google Sheets fallida"):
         service.get_active_requests()
 
 
