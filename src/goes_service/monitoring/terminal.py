@@ -17,8 +17,7 @@ console = Console()
 
 
 def print_banner(command: str) -> None:
-    title = Text("GOES SERVICE", style="bold cyan")
-    title.append(f" v{__version__}", style="bold white")
+    title = Text(f"GOES_Service_{__version__}", style="bold cyan")
     subtitle = Text("DIRMA · Dirección de Meteorología Aeronáutica y Espacial", style="white")
     body = Text.assemble(
         title,
