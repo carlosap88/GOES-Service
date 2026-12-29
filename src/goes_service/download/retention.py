@@ -79,8 +79,8 @@ class NetcdfRetentionCleaner:
                 netcdf = Path(str(sidecar)[:-len(".aux.xml")])
                 if netcdf.exists():
                     continue
-                scan_id = extract_scan_id(sidecar.name)
-                if scan_id is None or not eligible(scan_id):
+                orphan_scan_id = extract_scan_id(sidecar.name)
+                if orphan_scan_id is None or not eligible(orphan_scan_id):
                     continue
                 plan["aux"].append(sidecar)
 
