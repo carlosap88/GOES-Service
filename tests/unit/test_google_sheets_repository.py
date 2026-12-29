@@ -6,6 +6,7 @@ import gspread
 import pytest
 
 from goes_service.repositories.google_sheets_repository import (
+    GoogleSheetsConfig,
     GoogleSheetsRepository,
     GoogleSheetsRepositoryError,
 )
@@ -97,3 +98,52 @@ def test_current_appsheet_attachment_column_is_the_default():
     )
     assert request["labels_attachment"] == "uploads/estaciones.ini"
     assert request["forecast"]["hour_start"] == 6
+
+
+def test_active_request_snapshot_reads_requests_before_reference_tabs(monkeypatch):
+    repository = _repository()
+    calls = []
+    request_rows = [{
+        "CONFIGURACION_ID": "CFG-01",
+        "DOMINIO_ID": "PERU",
+        "PRODUCTO_ID": "GOES_TRUECOLOR",
+        "ESTADO": "TRUE",
+        "PRIORIDAD": "ALTA",
+        "CICLO": "00Z",
+        "HORA_INI": "06",
+        "HORA_FIN": "18",
+        "INTERVALO": "10",
+    }]
+    domain_rows = [{
+        "DOMINIO_ID": "PERU", "NOMBRE": "PERU",
+        "ESTADO": "TRUE", "PROYECCION": "ABI",
+    }]
+    product_rows = [{
+        "PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES",
+        "ACTIVO": "TRUE", "CATEGORIA": "IMAGEN",
+    }]
+    def read_records(name: str):
+        calls.append(name)
+        return {
+            "PRODUCTOS_CONFIGURADOS": request_rows,
+            "DOMINIOS": domain_rows,
+            "CATALOGO_PRODUCTOS": product_rows,
+        }[name]
+    monkeypatch.setattr(repository, "_read_records", read_records)
+    result = repository.get_active_requests()
+    assert calls == ["PRODUCTOS_CONFIGURADOS", "DOMINIOS", "CATALOGO_PRODUCTOS"]
+    assert len(result) == 1
+    assert result[0]["product"]["id"] == "GOES_TRUECOLOR"
+    assert result[0]["forecast"]["hour_start"] == 6
+    assert result[0]["forecast"]["hour_end"] == 18
+    assert repository.configuration_valid is True
+    assert repository.snapshot_valid is True
+
+
+def test_google_sheets_config_rejects_legacy_request_tab():
+    with pytest.raises(ValueError, match="PRODUCTOS_CONFIGURADOS"):
+        GoogleSheetsConfig(
+            spreadsheet_id="test-sheet",
+            credentials_file="missing-service-account.json",
+            requests_sheet="SOLICITUDES",
+        )
