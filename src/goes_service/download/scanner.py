@@ -40,7 +40,7 @@ class ScanFinder:
                 scan_files[channel] = item
         return scans
 
-    def find_valid_scans(self, scans: dict[str, dict[int, dict[str, Any]]], satellite: Satellite, reference_time: datetime) -> list[Scan]:
+    def find_valid_scans(self, scans: dict[str, dict[int, dict[str, Any]]], satellite: Satellite, reference_time: datetime) -> list[DownloadScan]:
         required = set(self.config.channels)
         valid: list[DownloadScan] = []
         for scan_id, scan_files in scans.items():
