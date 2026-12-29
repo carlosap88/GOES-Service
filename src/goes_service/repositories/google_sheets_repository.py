@@ -374,6 +374,7 @@ class GoogleSheetsRepository:
 
             "forecast": {
                 "cycle": cls._text(request.get("CICLO")),
+                "days": cls._text(request.get("DIAS")),
                 "hour_start": cls._optional_int(
                     request.get("HORA_INI", request.get("FH_INICIO"))
                 ),
