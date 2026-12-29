@@ -6,6 +6,7 @@ import logging
 import time
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from goes_service import __version__
 from goes_service.adapters.providers.native import NativeDownloadProvider
@@ -135,8 +136,8 @@ def _run_cleanup(s, args, lock):
                 dry_run=dry_run,
             )
 
-            netcdf_plan = {"netcdf": [], "aux": []}
-            level2_plan = []
+            netcdf_plan: dict[str, list[Path]] = {"netcdf": [], "aux": []}
+            level2_plan: list[Path] = []
             netcdf_deleted = netcdf_scans = level2_deleted = 0
             provider_type = str(
                 s.section("provider").get("type", "")
