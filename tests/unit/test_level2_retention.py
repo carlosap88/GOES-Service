@@ -85,3 +85,24 @@ def test_empty_level2_windows_are_not_reported_as_download_failures(tmp_path):
     reference = datetime(2026, 12, 7, 0, tzinfo=timezone.utc)
     with patch("goes_service.download.auxiliary._sync_stream", return_value=False):
         assert sync_level2(Mock(), config, reference, Mock()) == 0
+
+
+def test_level2_retention_plan_is_non_destructive(tmp_path):
+    from datetime import datetime, timezone
+
+    from goes_service.download.auxiliary import plan_level2
+
+    config = replace(default_download_config(tmp_path), netcdf_max_age_hours=12)
+    old = _level2_file(
+        config.input_dir / "G19" / "GLM-L2-LCFA", "20263401100000"
+    )
+    old.parent.mkdir(parents=True)
+    old.touch()
+
+    plan = plan_level2(
+        config,
+        datetime(2026, 12, 7, 0, tzinfo=timezone.utc),
+        Mock(),
+    )
+    assert plan == [old]
+    assert old.is_file()
