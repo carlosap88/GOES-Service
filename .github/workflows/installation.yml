@@ -1,5 +1,10 @@
-name: Installation
-on: [push, pull_request]
+name: Installation and quality
+
+on:
+  push:
+    branches:
+      - fix/2.1.1-production-hardening
+  pull_request:
 
 permissions:
   contents: read
@@ -11,9 +16,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ['3.11', '3.12']
-      include:
-        - os: ubuntu-latest
-          python: '3.14'
+        include:
+          - os: ubuntu-latest
+            python: '3.14'
     runs-on: ${{ matrix.os }}
     env:
       MPLBACKEND: Agg
@@ -31,7 +36,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/bootstrap.ps1 -Python python
-      - name: Check CLI and run tests
+      - name: Validate dependencies and quality
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -40,7 +45,19 @@ jobs:
             python=.venv/bin/python
           fi
           "$python" -m pip check
+          "$python" -m ruff format --check src tests
           "$python" -m ruff check src tests
-          "$python" -m goes_service --config config/settings.example.yaml doctor
-          "$python" -m goes_service --config config/settings.example.yaml run --dry-run --skip-download
+          "$python" -m mypy src/goes_service --no-error-summary
           "$python" -m pytest -q
+      - name: Validate CLI and safe simulation
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cli=.venv/Scripts/goes-service.exe
+          else
+            cli=.venv/bin/goes-service
+          fi
+          "$cli" --config config/settings.example.yaml version
+          "$cli" --config config/settings.example.yaml config-check
+          "$cli" --config config/settings.example.yaml doctor
+          "$cli" --config config/settings.example.yaml run --dry-run --skip-download
