@@ -55,11 +55,14 @@ class Orchestrator:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run, **options)
         if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
-            latest = max(
-                (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
-                 for scan in scans if scan.observed_at is not None),
-                default=None,
-            )
+            observed_times = [
+                scan.observed_at.replace(
+                    tzinfo=scan.observed_at.tzinfo or timezone.utc
+                )
+                for scan in scans
+                if scan.observed_at is not None
+            ]
+            latest = max(observed_times, default=None)
             if latest is None:
                 log.error("GOES | no se descubrieron escaneos locales completos con hora de observación.")
             else:
@@ -68,14 +71,23 @@ class Orchestrator:
                 log.log(level, "GOES | última observación local completa=%s | edad=%.0f min",
                         latest.isoformat(), age)
         if at is not None:
-            eligible = [
-                scan for scan in scans
-                if scan.observed_at is not None and abs(scan.observed_at - at) <= timedelta(minutes=10)
-            ]
-            selected = min(eligible, key=lambda scan: (abs(scan.observed_at - at), scan.observed_at), default=None)
+            eligible: list[tuple[timedelta, Scan]] = []
+            for scan in scans:
+                observed_at = scan.observed_at
+                if observed_at is None:
+                    continue
+                difference = abs(observed_at - at)
+                if difference <= timedelta(minutes=10):
+                    eligible.append((difference, scan))
+            selected_entry = min(eligible, key=lambda item: item[0], default=None)
+            selected = selected_entry[1] if selected_entry is not None else None
             scans = [selected] if selected is not None else []
-            if selected is not None:
-                log.info("Observación solicitada: %s | seleccionada: %s", at.isoformat(), selected.observed_at.isoformat())
+            if selected is not None and selected.observed_at is not None:
+                log.info(
+                    "Observación solicitada: %s | seleccionada: %s",
+                    at.isoformat(),
+                    selected.observed_at.isoformat(),
+                )
         if dry_run:
             results = self.c.processing_service.preview(scans, domain=domain, executions=executions)
         else:
