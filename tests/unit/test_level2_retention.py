@@ -106,3 +106,19 @@ def test_level2_retention_plan_is_non_destructive(tmp_path):
     )
     assert plan == [old]
     assert old.is_file()
+
+
+def test_level2_retention_does_not_traverse_nested_directory_symlinks(tmp_path):
+    config = replace(default_download_config(tmp_path), netcdf_max_age_hours=12)
+    root = config.input_dir / "G19" / "GLM-L2-LCFA"
+    outside = tmp_path / "outside"
+    old = _level2_file(outside, "20263401100000")
+    old.parent.mkdir(parents=True)
+    old.touch()
+    nested = root / "2026" / "340"
+    nested.mkdir(parents=True)
+    (nested / "11").symlink_to(old.parent, target_is_directory=True)
+
+    now = datetime(2026, 12, 7, 0, tzinfo=timezone.utc)
+    assert clean_level2(config, now, Mock()) == 0
+    assert old.is_file()
