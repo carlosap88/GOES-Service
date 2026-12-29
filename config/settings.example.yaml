@@ -1,5 +1,5 @@
 service:
-  name: GOES Service
+  name: GOES_Service_2.1.1
   environment: example
   timezone: UTC
   log_level: INFO
