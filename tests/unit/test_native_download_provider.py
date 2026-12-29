@@ -195,8 +195,6 @@ def test_level2_retention_works_without_network_acquisition(tmp_path):
 
 
 def test_lock_contention_skips_level2_sync_and_retention(tmp_path):
-    from datetime import datetime, timezone
-
     provider = NativeDownloadProvider(
         default_download_config(tmp_path),
         level2_enabled=True,
