@@ -163,29 +163,55 @@ class GoogleSheetsRepository:
             if not self._as_bool(request.get("ESTADO")):
                 continue
 
+            request_source = self._text(request.get("FUENTE")).upper()
+            if request_source and request_source != "GOES":
+                continue
+
             domain_id = self._text(request.get("DOMINIO_ID"))
             product_id = self._text(request.get("PRODUCTO_ID"))
+            product = products_by_id.get(product_id)
+
+            effective_source = request_source or self._text(
+                product.get("FUENTE") if product is not None else ""
+            ).upper()
+            if effective_source != "GOES":
+                continue
 
             domain = domains_by_id.get(domain_id)
             if domain is None and domain_id:
                 matches = [
-                    row for row in domains_by_id.values()
-                    if self._text(row.get("NOMBRE")).casefold() == domain_id.casefold()
+                    row
+                    for row in domains_by_id.values()
+                    if self._text(row.get("NOMBRE")).casefold()
+                    == domain_id.casefold()
                 ]
                 if len(matches) == 1:
                     domain = matches[0]
-            product = products_by_id.get(product_id)
 
             if domain is None or product is None:
                 self._invalid_configuration = True
-                log.warning("Configuración omitida: dominio %r o producto %r sin referencia válida.",
-                            domain_id, product_id)
+                log.warning(
+                    "Configuración GOES omitida: dominio %r o producto %r "
+                    "sin referencia válida.",
+                    domain_id,
+                    product_id,
+                )
                 continue
 
             if not self._as_bool(domain.get("ESTADO")):
+                self._invalid_configuration = True
+                log.warning(
+                    "La solicitud GOES referencia el dominio inactivo %r.",
+                    domain_id,
+                )
                 continue
 
             if not self._as_bool(product.get("ACTIVO", product.get("ESTADO"))):
+                self._invalid_configuration = True
+                log.warning(
+                    "La solicitud GOES referencia el producto inactivo %r.",
+                    product_id,
+                )
                 continue
 
             name = self._text(domain.get("NOMBRE")).upper()
