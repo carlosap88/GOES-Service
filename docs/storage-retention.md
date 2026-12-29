@@ -2,9 +2,10 @@
 
 ## Política operacional DIRMA
 
-La limpieza se ejecuta una sola vez después de cada ciclo GOES exitoso, mediante
-el drop-in systemd del servicio principal. No se instala un temporizador de
-limpieza independiente.
+La limpieza se ejecuta una sola vez al finalizar cada ciclo GOES en el que se adquirió el bloqueo, mediante
+el drop-in systemd del servicio principal. La limpieza solo se ejecuta cuando
+el ciclo obtuvo el bloqueo NOAA; si otro proceso lo mantiene o el usuario
+interrumpe la ejecución, se omite. No se instala un temporizador independiente.
 
 | Recurso | Retención | Regla |
 |---|---:|---|
@@ -18,8 +19,11 @@ limpieza independiente.
 
 Los escaneos ABI-RadF READY, PROCESSING, ERROR o sin marcador DONE se preservan.
 Las entradas auxiliares GLM/ABI Level 2 no participan todavía en el flujo de
-procesamiento y se vencen por su hora de observación. Los enlaces simbólicos
-no se siguen ni se eliminan. La limpieza GOES solo actúa
+procesamiento y se vencen por su hora de observación cuando se configura
+`retention.netcdf_max_age_hours`. Si ese límite es `null`/no está definido,
+no se les aplica una expiración implícita. Su limpieza sigue activa aunque se
+deshabilite la adquisición Level 2, para poder retirar insumos gestionados en
+ciclos anteriores. Los enlaces simbólicos no se siguen ni se eliminan. La limpieza GOES solo actúa
 sobre las rutas configuradas en GOES-Service y no toca GFS, WRF ni respaldos
 externos.
 
