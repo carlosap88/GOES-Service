@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 """
 Repositorio de configuración basado en Google Sheets.
@@ -20,7 +19,6 @@ import gspread
 from google.oauth2.service_account import Credentials
 
 from .drive_labels import DriveLabels
-
 
 log = logging.getLogger(__name__)
 
@@ -225,11 +223,18 @@ class GoogleSheetsRepository:
             if (
                 re.fullmatch(r"[A-Z][A-Z0-9_-]*", name)
                 and domain_names[name] == 1
-                and (name not in domain_keys or name == self._text(domain.get("DOMINIO_ID")).upper())
+                and (
+                    name not in domain_keys
+                    or name == self._text(domain.get("DOMINIO_ID")).upper()
+                )
             ):
                 domain = dict(domain, DOMINIO_ID=name)
 
-            normalized_id = self._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID"))
+            normalized_id = self._text(
+                request.get("DETALLE_ID")
+                or request.get("CONFIGURACION_ID")
+                or request.get("SOLICITUD_ID")
+            )
             try:
                 normalized = self._build_request(
                     request=request, domain=domain, product=product,
@@ -342,17 +347,28 @@ class GoogleSheetsRepository:
 
         animation = cls._text(request.get("GENERAR_ANIMACION"))
         raw_count = cls._text(request.get("CANTIDAD_IMAGENES"))
-        frame_count = int(raw_count) if raw_count.isascii() and raw_count.isdecimal() and len(raw_count) <= 2 else 10
+        frame_count = (
+            int(raw_count)
+            if raw_count.isascii() and raw_count.isdecimal() and len(raw_count) <= 2
+            else 10
+        )
         if not 1 <= frame_count <= 60:
             frame_count = 10
 
         return {
             "animation_frames": frame_count if not animation or cls._as_bool(animation) else 0,
-            "request_id": cls._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID")),
+            "request_id": cls._text(
+                request.get("DETALLE_ID")
+                or request.get("CONFIGURACION_ID")
+                or request.get("SOLICITUD_ID")
+            ),
             "status": cls._text(request.get("ESTADO")).upper(),
             "priority": cls._text(request.get("PRIORIDAD")).upper(),
             "user": cls._text(request.get("USUARIO")),
-            "requested_at": cls._text(request.get("FECHA_CONFIGURACION")) or cls._text(request.get("FECHA_SOLICITUD")),
+            "requested_at": (
+                cls._text(request.get("FECHA_CONFIGURACION"))
+                or cls._text(request.get("FECHA_SOLICITUD"))
+            ),
             "observations": cls._text(request.get("OBSERVACIONES")),
             "labels_attachment": (
                 cls._text(request.get(labels_column))
@@ -360,7 +376,10 @@ class GoogleSheetsRepository:
                 or cls._text(request.get("ARCHIVO_PUNTOS"))
             ),
 
-            "source": (cls._text(request.get("FUENTE")) or cls._text(product.get("FUENTE"))).upper(),
+            "source": (
+                cls._text(request.get("FUENTE"))
+                or cls._text(product.get("FUENTE"))
+            ).upper(),
 
             "domain": cls._build_domain(domain),
 
