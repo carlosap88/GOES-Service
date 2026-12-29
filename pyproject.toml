@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "goes-service"
 version = "2.1.1"
-description = "Plataforma operacional modular para productos GOES de DIRMA"
+description = "GOES_Service_2.1.1: plataforma operacional modular para productos GOES de DIRMA"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6.0", "rich>=13.7", "gspread>=6,<7", "filelock>=3.13", "boto3>=1.34"]
