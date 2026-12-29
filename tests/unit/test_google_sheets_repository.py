@@ -85,3 +85,22 @@ def test_existing_worksheet_with_missing_headers_reports_column_names():
 
     with pytest.raises(GoogleSheetsRepositoryError, match="faltan columnas requeridas"):
         repository._read_records("SOLICITUDES")
+
+
+def test_current_appsheet_attachment_column_is_the_default():
+    request = GoogleSheetsRepository._build_request(
+        request={
+            "CONFIGURACION_ID": "CFG-001",
+            "ARCHIVO_ETIQUETAS": "uploads/estaciones.ini",
+        },
+        domain={
+            "DOMINIO_ID": "PERU",
+            "TOP": -0.5,
+            "BOTTOM": -19.5,
+            "LEFT": -82.0,
+            "RIGHT": -68.0,
+        },
+        product={"PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES"},
+    )
+
+    assert request["labels_attachment"] == "uploads/estaciones.ini"
