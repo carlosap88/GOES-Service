@@ -13,7 +13,7 @@ bloqueos del servicio y del descargador.
 | Recurso | Retención | Regla |
 |---|---:|---|
 | NetCDF ABI-RadF y `.nc.aux.xml` | 12 horas | Solo escaneos con marcador DONE y vencidos |
-| Entradas auxiliares GLM/ABI Level 2 | 12 horas | Por hora de observación; solo si se habilita su adquisición |
+| Entradas auxiliares GLM/ABI Level 2 | 12 horas | Por hora de observación, si existen insumos gestionados |
 | Imágenes procesadas | 12 horas | Por fecha de modificación, recursivo |
 | Alias `*_latest.png` y equivalentes | Permanente | Se conservan para publicación y sobrescritura |
 | Temporales | 6 horas | Limpieza posterior al ciclo |
@@ -57,20 +57,12 @@ lo mantiene el sistema operativo.
 
 ## Automatización DIRMA
 
-El timer se programa cada cinco minutos. El ciclo principal se ejecuta como
-unidad `oneshot`; systemd no inicia una segunda instancia mientras la unidad
-siga activa. La limpieza se ejecuta en `ExecStartPost`, después de finalizar
-el ciclo y liberar el bloqueo.
+El único temporizador operativo es `goes-service-cycle.timer`, programado
+cada cinco minutos. Los scripts `scripts/enable.sh` y `scripts/disable.sh`
+administran ese temporizador. No se debe instalar un timer separado de limpieza:
+la retención está integrada en el proveedor y en el comando `clean`.
 
-Instalar o actualizar el drop-in desde la raíz del repositorio:
-
-```bash
-sudo install -D -m 0644 systemd/goes-service-cycle.service.d/retention.conf /etc/systemd/system/goes-service-cycle.service.d/retention.conf
-sudo install -D -m 0644 systemd/goes-service-cycle.timer /etc/systemd/system/goes-service-cycle.timer
-sudo systemctl daemon-reload
-```
-
-Verificar las unidades efectivas:
+Para verificar la unidad activa:
 
 ```bash
 systemctl cat goes-service-cycle.service
@@ -79,5 +71,6 @@ systemctl list-timers --all | grep goes-service
 journalctl -u goes-service-cycle.service -n 100 --no-pager
 ```
 
-El drop-in contiene la ruta DIRMA actual. Si cambia la ubicación del proyecto,
-actualizar `ExecStartPost` antes de instalarlo.
+Si existe un drop-in antiguo que ejecuta `clean` mediante `ExecStartPost`,
+retírelo durante la actualización controlada para evitar una segunda limpieza
+redundante y referencias a rutas de versiones anteriores.
