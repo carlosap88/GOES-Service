@@ -9,6 +9,10 @@
 - Evita reportar como exitosa una descarga omitida por bloqueo ocupado.
 - Alinea el timer del repositorio con la frecuencia operacional de cinco minutos.
 - Evita que un fallo de limpieza posterior marque como fallido un ciclo de procesamiento correcto.
+- Añade compresión WebP configurable para Dropbox (calidad predeterminada 85), con modo sin pérdida reversible; los PNG locales no se modifican.
+- Amplía las etiquetas INI con colores independientes para texto y marcador, contorno negro, formas configurables y desplazamientos.
+- Documenta las recetas RGB disponibles y distingue las familias registradas de las que siguen pendientes de integración científica.
+- Añade pruebas de regresión para compresión WebP, reversión sin pérdida y estilos de etiquetas INI.
 
 
 ## 2.1.0 - 2026-07-21
