@@ -35,6 +35,7 @@ def _repository(requests_sheet: str = "PRODUCTOS_CONFIGURADOS") -> GoogleSheetsR
         requests_sheet=requests_sheet,
         domains_sheet="DOMINIOS",
         products_sheet="CATALOGO_PRODUCTOS",
+        labels_column="ARCHIVO_ETIQUETAS",
     )
     repository._spreadsheet = _Spreadsheet()
     repository._drive_labels = None
@@ -58,7 +59,13 @@ def test_requests_are_read_only_from_productos_configurados(monkeypatch):
         calls.append(name)
         if name != "PRODUCTOS_CONFIGURADOS":
             raise AssertionError("Hoja inesperada: " + name)
-        return [{"DOMINIO_ID": "PERU", "PRODUCTO_ID": "GOES_TRUECOLOR", "ESTADO": "TRUE"}]
+        return [
+            {
+                "DOMINIO_ID": "PERU",
+                "PRODUCTO_ID": "GOES_TRUECOLOR",
+                "ESTADO": "TRUE",
+            }
+        ]
     monkeypatch.setattr(repository, "_read_records", read_records)
     rows = repository.get_requests()
     assert calls == ["PRODUCTOS_CONFIGURADOS"]
@@ -86,14 +93,26 @@ class _BadHeadersSpreadsheet:
 def test_existing_requests_sheet_with_missing_headers_reports_column_names():
     repository = _repository()
     repository._spreadsheet = _BadHeadersSpreadsheet()
-    with pytest.raises(GoogleSheetsRepositoryError, match="faltan columnas requeridas"):
+    with pytest.raises(
+        GoogleSheetsRepositoryError, match="faltan columnas requeridas"
+    ):
         repository._read_records("PRODUCTOS_CONFIGURADOS")
 
 
 def test_current_appsheet_attachment_column_is_the_default():
     request = GoogleSheetsRepository._build_request(
-        request={"CONFIGURACION_ID": "CFG-001", "HORA_INI": "06", "ARCHIVO_ETIQUETAS": "uploads/estaciones.ini"},
-        domain={"DOMINIO_ID": "PERU", "TOP": -0.5, "BOTTOM": -19.5, "LEFT": -82.0, "RIGHT": -68.0},
+        request={
+            "CONFIGURACION_ID": "CFG-001",
+            "HORA_INI": "06",
+            "ARCHIVO_ETIQUETAS": "uploads/estaciones.ini",
+        },
+        domain={
+            "DOMINIO_ID": "PERU",
+            "TOP": -0.5,
+            "BOTTOM": -19.5,
+            "LEFT": -82.0,
+            "RIGHT": -68.0,
+        },
         product={"PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES"},
     )
     assert request["labels_attachment"] == "uploads/estaciones.ini"
@@ -114,14 +133,22 @@ def test_active_request_snapshot_reads_requests_before_reference_tabs(monkeypatc
         "HORA_FIN": "18",
         "INTERVALO": "10",
     }]
-    domain_rows = [{
-        "DOMINIO_ID": "PERU", "NOMBRE": "PERU",
-        "ESTADO": "TRUE", "PROYECCION": "ABI",
-    }]
-    product_rows = [{
-        "PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES",
-        "ACTIVO": "TRUE", "CATEGORIA": "IMAGEN",
-    }]
+    domain_rows = [
+        {
+            "DOMINIO_ID": "PERU",
+            "NOMBRE": "PERU",
+            "ESTADO": "TRUE",
+            "PROYECCION": "ABI",
+        }
+    ]
+    product_rows = [
+        {
+            "PRODUCTO_ID": "GOES_TRUECOLOR",
+            "FUENTE": "GOES",
+            "ACTIVO": "TRUE",
+            "CATEGORIA": "IMAGEN",
+        }
+    ]
     def read_records(name: str):
         calls.append(name)
         return {
@@ -131,7 +158,11 @@ def test_active_request_snapshot_reads_requests_before_reference_tabs(monkeypatc
         }[name]
     monkeypatch.setattr(repository, "_read_records", read_records)
     result = repository.get_active_requests()
-    assert calls == ["PRODUCTOS_CONFIGURADOS", "DOMINIOS", "CATALOGO_PRODUCTOS"]
+    assert calls == [
+        "PRODUCTOS_CONFIGURADOS",
+        "DOMINIOS",
+        "CATALOGO_PRODUCTOS",
+    ]
     assert len(result) == 1
     assert result[0]["product"]["id"] == "GOES_TRUECOLOR"
     assert result[0]["forecast"]["hour_start"] == 6
