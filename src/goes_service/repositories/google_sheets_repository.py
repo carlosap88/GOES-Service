@@ -44,7 +44,7 @@ class GoogleSheetsConfig:
     requests_sheet: str = "PRODUCTOS_CONFIGURADOS"
     domains_sheet: str = "DOMINIOS"
     products_sheet: str = "CATALOGO_PRODUCTOS"
-    labels_column: str = "ARCHIVO_PUNTOS"
+    labels_column: str = "ARCHIVO_ETIQUETAS"
     labels_directory: Path = Path("utils/labels")
     labels_folder_id: str | None = None
 
@@ -351,7 +351,7 @@ class GoogleSheetsRepository:
         request: dict[str, Any],
         domain: dict[str, Any],
         product: dict[str, Any],
-        labels_column: str = "ARCHIVO_PUNTOS",
+        labels_column: str = "ARCHIVO_ETIQUETAS",
     ) -> dict[str, Any]:
         """Construye una configuración normalizada para el pipeline."""
 
