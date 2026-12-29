@@ -5,7 +5,7 @@ import logging
 import re
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
@@ -79,7 +79,7 @@ class ProcessingService:
         self.scan_repo = scan_repo
         self.run_repo = run_repo
         self.registry = registry
-        self.products = {
+        self.products: dict[str, Any] = {
             name: {"enabled": True}
             for name in ("geocolor_cira", "rgb_day_night", *RGB_RECIPES)
         }
@@ -259,8 +259,9 @@ class ProcessingService:
             config = self.products[item["product_name"]] | item["overrides"]
             if plugin == "geocolor_cira":
                 continue  # Uses CIRA tiles and only needs the NOAA scan timestamp.
+            required: Iterable[int]
             if plugin == "single_channel":
-                required = (config["channel"],)
+                required = (int(config["channel"]),)
             elif plugin == "band09_alt":
                 required = (9,)
             elif plugin == "bands":
