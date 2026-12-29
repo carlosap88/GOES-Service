@@ -71,7 +71,7 @@ siguiente ciclo recupera la sincronización sin recalcular el producto.
 
    ```bash
    sudo apt update && sudo apt install ffmpeg
-   .venv/bin/python -m pip install -e '.[dropbox]'
+   .venv/bin/python -m pip install -e '.[science,dropbox]'
    ```
 
 3. Guarde la configuración de Dropbox en una copia local y autorice desde
