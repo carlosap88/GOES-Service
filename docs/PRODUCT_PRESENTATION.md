@@ -41,7 +41,7 @@ Se validan coordenadas, tamaños y tipos de marcador antes de dibujar. Cada arch
 - Dropbox recibe WebP cuando `publishers.dropbox.image_format: webp`.
 - La configuración recomendada usa `webp_lossless: false` y `webp_quality: 85` para reducir el tamaño de la copia remota.
 - El ahorro real depende del contenido de cada escena. El registro de publicación informa el tamaño PNG, tamaño WebP y porcentaje de ahorro medido.
-- Para volver a WebP sin pérdida, configure `webp_lossless: true`. Para publicar el PNG original, configure `image_format: png`.
+- Para volver a WebP sin pérdida, configure `webp_lossless: true`. Para publicar el PNG original, configure `image_format: png`. En modo sin pérdida, `webp_quality` regula el esfuerzo del codificador; los píxeles permanecen exactos.
 
 Ejemplo:
 
