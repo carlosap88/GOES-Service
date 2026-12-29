@@ -2,13 +2,15 @@
 
 ## Política operacional DIRMA
 
-La retención se ejecuta dentro del ciclo principal de GOES-Service, después
-de que finaliza la descarga NOAA y se libera su bloqueo. Antes de borrar NetCDF,
-el proveedor vuelve a adquirir el bloqueo de descarga para evitar competir con
-otro descargador. Si el bloqueo está ocupado o el ciclo fue interrumpido, la
-limpieza automática se omite. No se requiere un drop-in ni un temporizador de
-limpieza independiente. El comando manual `clean` también coordina los
-bloqueos del servicio y del descargador.
+El proveedor aplica la retención NetCDF ABI y Level 2 dentro del ciclo, después
+de la descarga NOAA y de liberar su bloqueo. Antes de borrar, vuelve a adquirir
+el bloqueo del descargador para no competir con otro proceso. Si está ocupado
+o el ciclo fue interrumpido, omite esa limpieza.
+
+La limpieza completa de imágenes, temporales y logs se ejecuta mediante el
+drop-in opcional `ExecStartPost` del servicio systemd, después del ciclo.
+El comando manual `clean` coordina los bloqueos del servicio y del descargador.
+No existe un temporizador separado de limpieza.
 
 | Recurso | Retención | Regla |
 |---|---:|---|
@@ -59,10 +61,23 @@ lo mantiene el sistema operativo.
 
 El único temporizador operativo es `goes-service-cycle.timer`, programado
 cada cinco minutos. Los scripts `scripts/enable.sh` y `scripts/disable.sh`
-administran ese temporizador. No se debe instalar un timer separado de limpieza:
-la retención está integrada en el proveedor y en el comando `clean`.
+administran ese temporizador. El drop-in `systemd/goes-service-cycle.service.d/retention.conf`
+ejecuta el comando `clean` al finalizar el ciclo para completar la limpieza
+de imágenes, temporales y logs.
 
-Para verificar la unidad activa:
+Instalar o actualizar el drop-in desde la raíz del repositorio:
+
+```bash
+sudo install -D -m 0644 systemd/goes-service-cycle.service.d/retention.conf /etc/systemd/system/goes-service-cycle.service.d/retention.conf
+sudo install -D -m 0644 systemd/goes-service-cycle.timer /etc/systemd/system/goes-service-cycle.timer
+sudo systemctl daemon-reload
+```
+
+**Antes de instalarlo**, actualice en `retention.conf` tanto el ejecutable como
+la ruta de configuración para que apunten a la carpeta y YAML que realmente
+usa el servicio en el servidor. No reutilice una ruta de una versión anterior.
+
+Verificar las unidades efectivas:
 
 ```bash
 systemctl cat goes-service-cycle.service
@@ -70,7 +85,3 @@ systemctl cat goes-service-cycle.timer
 systemctl list-timers --all | grep goes-service
 journalctl -u goes-service-cycle.service -n 100 --no-pager
 ```
-
-Si existe un drop-in antiguo que ejecuta `clean` mediante `ExecStartPost`,
-retírelo durante la actualización controlada para evitar una segunda limpieza
-redundante y referencias a rutas de versiones anteriores.
