@@ -129,20 +129,15 @@ def sync_level2(
     return int(failed)
 
 
-def clean_level2(config: DownloadConfig, reference: datetime, logger: logging.Logger) -> int:
-    """Expire managed Level 2 inputs using the configured NetCDF age limit.
-
-    A missing age limit means that age-based deletion is disabled. Unlike ABI
-    radiances, Level 2 streams have no DONE markers or scan-count policy, so
-    they must not silently fall back to an arbitrary 24-hour expiry.
-    """
+def plan_level2(config: DownloadConfig, reference: datetime, logger: logging.Logger) -> list[Path]:
+    """Build a safe deletion plan for expired managed Level 2 inputs."""
     age_hours = config.netcdf_max_age_hours
     if not config.netcdf_retention_enabled or age_hours is None:
-        return 0
+        return []
 
     cutoff = reference - timedelta(hours=min(age_hours, 24))
     base = config.input_dir.resolve() / "G19"
-    deleted = 0
+    candidates: list[Path] = []
     for product in LEVEL2_PRODUCTS:
         root = base / product
         if root.resolve() != root or root.is_symlink() or not root.is_dir():
@@ -164,9 +159,21 @@ def clean_level2(config: DownloadConfig, reference: datetime, logger: logging.Lo
                 or not path.name.startswith(f"OR_{product}_")
             ):
                 continue
-            try:
-                path.unlink()
-                deleted += 1
-            except OSError:
-                logger.exception("No se pudo limpiar %s", path)
+            candidates.append(path)
+    return sorted(candidates)
+
+
+def clean_level2(
+    config: DownloadConfig,
+    reference: datetime,
+    logger: logging.Logger,
+) -> int:
+    """Expire managed Level 2 inputs using the configured NetCDF age limit."""
+    deleted = 0
+    for path in plan_level2(config, reference, logger):
+        try:
+            path.unlink()
+            deleted += 1
+        except OSError:
+            logger.exception("No se pudo limpiar %s", path)
     return deleted
