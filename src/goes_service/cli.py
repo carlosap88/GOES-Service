@@ -362,7 +362,7 @@ def main(argv=None):
             )
         if args.command == "discover":
             print_banner("discover")
-            discovered = c.discovery_service.execute(persist=True, **discovery_options)
+            discovered = c.discovery_service.execute(persist=not args.dry_run, **discovery_options)
             print_discovery_summary(len(discovered))
             return 0
         if args.command == "process":
