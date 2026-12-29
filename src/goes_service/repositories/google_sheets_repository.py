@@ -345,7 +345,7 @@ class GoogleSheetsRepository:
                     request.get("HORA_INI", request.get("FH_INICIO"))
                 ),
                 "hour_end": cls._optional_int(
-                    request.get("FH_FIN")
+                    request.get("HORA_FIN", request.get("FH_FIN"))
                 ),
                 "interval": cls._optional_int(
                     request.get("INTERVALO")
