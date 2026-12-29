@@ -1,5 +1,28 @@
 # Catálogo de productos GOES Service
 
+## Estado del inventario en la línea 2.1.0
+
+El registro nativo de `ProductRegistry` expone los siguientes productos ejecutables:
+
+| Familia | Identificadores registrados |
+| --- | --- |
+| Control técnico | `GOES_MANIFEST` |
+| Canales ABI individuales | `GOES_CH01` a `GOES_CH16`, más `GOES_CH09_ALT` |
+| Imágenes y realces | `GOES_TRUECOLOR`, `GOES_GEOCOLOR_CIRA`, `GOES_RGB_DIA_NOCHE_DIRMA`, `GOES_SIMPLE_WATER_VAPOR`, `GOES_BANDS` |
+| RGB ABI | `GOES_AIRMASS`, `GOES_DUST_EUMETSAT`, `GOES_ASH_EUMETSAT`, `GOES_NIGHTTIME_MICROPHYSICS`, `GOES_DAY_CLOUD_PHASE_DISTINCTION`, `GOES_DAY_CLOUD_TYPE_RGB`, `GOES_BLOWING_SNOW_RGB`, `GOES_DAY_LAND_CLOUD`, `GOES_DAY_SNOW_FOG`, `GOES_FIRE_TEMPERATURE_CIRA`, `GOES_DAY_LAND_CLOUD_FIRE`, `GOES_VOLCANIC_EMISSIONS_SO2_RGB`, `GOES_SEVERE_STORMS_RGB`, `GOES_DAY_CLOUD_CONVECTION` y `GOES_OVERSHOOTING_TOPS_RGB` |
+
+**Alcance real:** que un identificador esté registrado no sustituye la aceptación científica con escenas reales de GOES-19. Los productos con restricción diurna/nocturna pueden omitirse cuando la iluminación no corresponde. Los resultados deben validarse por dominio, hora, paleta y receta.
+
+### Familias reservadas, aún no integradas como productos ejecutables
+
+Las carpetas con `.gitkeep` son puntos de extensión, no procesadores terminados. Se mantienen en el inventario para no perder los productos discutidos, pero no deben activarse en `CATALOGO_PRODUCTOS` hasta que exista descarga, lectura de variables, control de calidad, algoritmo, salida y pruebas:
+
+- **GLM:** densidad de grupos y densidad/conteo de destellos a partir de `GLM-L2-LCFA`.
+- **ABI Level 2:** RRQPEF, DMWF/DMWVF, ACMF/ACTPF, ACHAF/ACHTF/CTPF, CODF/CPSF, SSTF y TPWF. ACSPO SST y GREMLIN requieren integración específica.
+- **CLAVR-x:** máscara, fase, altura, espesor geométrico, capas, espesor óptico y tamaño efectivo de partícula.
+- **Microondas y multisensor:** TPW combinado, ALPW por capas, transporte de vapor y bandas ABI simuladas sin nubes.
+- **Variantes CIRA/ABI:** GeoDEBRA, DEBRA polvo, GeoDust, GeoFire, GeoProxy, GeoSST, ProxyVis, albedo de onda corta, nieve/nubes, diferencias de ventana dividida y variantes asociadas.
+
 ## Productos existentes
 
 - `GOES_CH01` a `GOES_CH16` y `GOES_CH09_ALT` para el realce alternativo de B09.
