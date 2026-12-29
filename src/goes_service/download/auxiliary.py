@@ -115,8 +115,7 @@ def _sync_stream(
         except Exception:
             logger.exception("No se pudo descargar s3://%s/%s", satellite.bucket, key)
             failed = True
-    logger.log(
-        logging.INFO if candidates else logging.WARNING,
+    logger.info(
         "NOAA L2 | %s | %s | disponibles=%d | nuevos=%d",
         satellite.code, product, len(candidates), downloaded,
     )
