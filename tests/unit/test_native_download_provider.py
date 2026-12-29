@@ -228,3 +228,17 @@ def test_historical_query_does_not_sync_or_clean_level2(tmp_path):
         downloader.return_value.run.assert_called_once_with(at=requested_at)
         sync_level2.assert_not_called()
         clean.assert_not_called()
+
+
+def test_retention_skips_when_downloader_lock_is_busy(tmp_path):
+    from goes_service.core.errors import LockError
+
+    provider = NativeDownloadProvider(default_download_config(tmp_path))
+    with (
+        patch("goes_service.adapters.providers.native.ProcessLock", side_effect=LockError("busy")),
+        patch("goes_service.adapters.providers.native.NetcdfRetentionCleaner") as cleaner,
+        patch("goes_service.adapters.providers.native.clean_level2") as clean_level2,
+    ):
+        provider.clean_netcdf()
+        cleaner.assert_not_called()
+        clean_level2.assert_not_called()
