@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 import matplotlib
 import yaml
@@ -352,7 +352,7 @@ def apply_raster_colorbar(
 
     alt_legend = _product_id(config) in _BAND09_ALT_IDS
     norm = Normalize(vmin=value_min, vmax=value_max, clip=True)
-    cmap = _cpt_colormap(cpt_path)
+    cmap = cast(Any, _cpt_colormap(cpt_path))
     label_color = "white"
     if alt_legend:
         label_color = "black"
