@@ -119,7 +119,7 @@ disparo del temporizador. Consulte las publicaciones en el journal principal.
 sudo journalctl -u goes-service-cycle.service -n 60 --no-pager
 ```
 
-El MP4 usa 4 fotogramas por segundo y un lado máximo de 1280 px por defecto.
+El MP4 usa 4 fotogramas por segundo y un lado máximo de 1600 px por defecto.
 Hasta reunir 10 escenas se usan las disponibles, con un mínimo de dos.
 `publish-media` queda disponible para recuperar publicaciones manualmente
 sin consultar NOAA. Utilice la misma configuración del ciclo principal para
@@ -156,13 +156,14 @@ del servicio antes de iniciar un ciclo. Para conservar los escaneos previos
 del clon, puede copiar el contenido de `data/input/G19/ABI-L1b-RadF/` a
 `/data/Input/GOES/G19/ABI-L1b-RadF/` sin sobrescribir los archivos existentes.
 
-Para aplicar el límite de 24 horas a los NetCDF, use
-`retention.netcdf_enabled: true` y `retention.netcdf_max_age_hours: 24`. La
-configuración DIRMA ya incluye esos valores. Esta modalidad reemplaza la
-retención por número de escaneos, calcula la edad con el inicio de observación
-UTC del NetCDF y exige el marcador READY correspondiente al satélite y
-producto. Los archivos sin marcador coincidente quedan fuera de la limpieza
-para proteger datos de otros procesos que usen el mismo disco.
+Para aplicar la política operativa de 12 horas, use
+`retention.netcdf_enabled: true` y `retention.netcdf_max_age_hours: 12`, como
+ya está configurado en `config/settings.yaml`. Para ABI-RadF, esta modalidad
+reemplaza la retención por número de escaneos, calcula la edad desde el inicio
+de observación UTC y exige el marcador DONE correspondiente. Los escaneos sin
+DONE se conservan. Las entradas Level 2 se vencen por su hora de observación,
+no usan marcador DONE y solo se eliminan cuando existe un límite de edad
+configurado.
 
 ## Productos PNG en el disco de DIRMA
 
@@ -204,8 +205,9 @@ históricos de ambos formatos, con un fotograma por minuto de observación.
 
 ## Capas de puntos por solicitud de AppSheet
 
-Agregue una columna opcional `ARCHIVO_PUNTOS` en la pestaña `SOLICITUDES`.
-En AppSheet, regenere la tabla y configure esa columna con el tipo **File**.
+Use la columna `ARCHIVO_ETIQUETAS` de `PRODUCTOS_CONFIGURADOS` para adjuntar
+el INI de puntos. `ARCHIVO_PUNTOS` se admite únicamente como nombre heredado.
+En AppSheet, regenere la tabla y configure la columna vigente con el tipo **File**.
 Adjunte el INI a la solicitud. Puede dejar el campo vacío para generar el
 producto habitual.
 
@@ -218,7 +220,7 @@ y habilite Google Drive API en su proyecto de Google Cloud.
 
 ```yaml
 google_sheets:
-  labels_column: ARCHIVO_PUNTOS
+  labels_column: ARCHIVO_ETIQUETAS
   labels_directory: ./utils/labels
   # labels_folder_id: ID_DE_LA_CARPETA_BASE
 ```
