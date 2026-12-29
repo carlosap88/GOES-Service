@@ -51,7 +51,7 @@ class NativeDownloadProvider:
         )
         exit_code = downloader.run() if at is None else downloader.run(at=at)
 
-        if self.level2_enabled and at is None and exit_code != 130:
+        if self.level2_enabled and at is None and exit_code not in {75, 130}:
             level2_code = sync_level2(
                 downloader.s3, self.config, at or datetime.now(timezone.utc),
                 self.logger,
@@ -60,6 +60,10 @@ class NativeDownloadProvider:
 
         if at is not None:
             self.logger.info("Retención NetCDF omitida durante la consulta histórica.")
+        elif exit_code == 75:
+            self.logger.warning("Retención NetCDF omitida: otro proceso mantiene el bloqueo NOAA.")
+        elif exit_code == 130:
+            self.logger.info("Retención NetCDF omitida tras una interrupción del usuario.")
         else:
             self.clean_netcdf()
 
