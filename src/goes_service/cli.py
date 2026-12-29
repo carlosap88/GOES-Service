@@ -350,7 +350,7 @@ def main(argv=None):
             )
             return print_processing_summary(results, time.monotonic() - started)
         discovery_options = {}
-        processing_options = {}
+        executions = None
         if args.command in {"discover", "process"} and isinstance(c.provider, NativeDownloadProvider):
             executions = c.processing_service._executions()
             if not executions:
@@ -359,7 +359,6 @@ def main(argv=None):
             discovery_options["channels"] = c.processing_service.required_download_channels(
                 executions, c.provider.config.channels,
             )
-            processing_options["executions"] = executions
         if args.command == "discover":
             print_banner("discover")
             discovered = c.discovery_service.execute(persist=True, **discovery_options)
@@ -377,7 +376,7 @@ def main(argv=None):
             results = c.processing_service.execute(
                 dry_run=args.dry_run, limit=limit,
                 available_scan_ids=[scan.scan_id for scan in available],
-                **processing_options,
+                executions=executions,
             )
             return print_processing_summary(results, time.monotonic() - started)
         if args.command == "publish":
