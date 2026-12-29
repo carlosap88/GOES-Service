@@ -43,7 +43,7 @@ def add_product_header(
     lines = textwrap.fill(title, width=columns)
     draw = ImageDraw.Draw(image)
     _, top, _, bottom = draw.multiline_textbbox((0, 0), lines, font=font)
-    header_height = bottom - top + 2 * padding
+    header_height = int(round(bottom - top + 2 * padding))
     result = Image.new("RGB", (image.width, image.height + header_height), "black")
     result.paste(image, (0, header_height))
     ImageDraw.Draw(result).multiline_text((padding, padding - top), lines, font=font, fill="white")
