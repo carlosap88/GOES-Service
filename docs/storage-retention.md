@@ -2,10 +2,13 @@
 
 ## Política operacional DIRMA
 
-La limpieza se ejecuta una sola vez al finalizar cada ciclo GOES en el que se adquirió el bloqueo, mediante
-el drop-in systemd del servicio principal. La limpieza solo se ejecuta cuando
-el ciclo obtuvo el bloqueo NOAA; si otro proceso lo mantiene o el usuario
-interrumpe la ejecución, se omite. No se instala un temporizador independiente.
+La retención se ejecuta dentro del ciclo principal de GOES-Service, después
+de que finaliza la descarga NOAA y se libera su bloqueo. Antes de borrar NetCDF,
+el proveedor vuelve a adquirir el bloqueo de descarga para evitar competir con
+otro descargador. Si el bloqueo está ocupado o el ciclo fue interrumpido, la
+limpieza automática se omite. No se requiere un drop-in ni un temporizador de
+limpieza independiente. El comando manual `clean` también coordina los
+bloqueos del servicio y del descargador.
 
 | Recurso | Retención | Regla |
 |---|---:|---|
@@ -39,7 +42,7 @@ source .venv/bin/activate
 python -m goes_service --config config/settings.site.yaml clean --dry-run
 ```
 
-La simulación informa los archivos candidatos y no elimina ninguno.
+La simulación informa los archivos candidatos ABI, Level 2, imágenes, temporales y logs; no elimina ninguno.
 
 ## Limpieza manual
 
