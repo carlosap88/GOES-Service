@@ -24,7 +24,7 @@ if ! sudo test -f "$RELEASE/.installed"; then
     install_release() {
         git archive "$REVISION" | sudo tar -x -C "$RELEASE"
         sudo "$PYTHON" -m venv "$RELEASE/.venv"
-        sudo "$RELEASE/.venv/bin/python" -m pip install "$RELEASE[aws,science]"
+        sudo "$RELEASE/.venv/bin/python" -m pip install "$RELEASE[science,dropbox]"
         sudo "$RELEASE/.venv/bin/goes-service" --config "$RELEASE/config/settings.example.yaml" config-check
         sudo touch "$RELEASE/.installed"
     }
