@@ -72,9 +72,17 @@ def _sync_stream(
             key, size = item["Key"], item["Size"]
             name = PurePosixPath(key).name
             observed = _observed_at(name)
-            if (not key.startswith(prefix) or key != prefix + name or size <= 0
-                    or observed is None or not start <= observed <= end
-                    or not belongs_to_satellite(name, satellite.code)):
+            key_parts = PurePosixPath(key).parts
+            if (
+                not key.startswith(prefix)
+                or key != prefix + name
+                or len(key_parts) != 5
+                or any(part in {".", ".."} for part in key_parts)
+                or size <= 0
+                or observed is None
+                or not start <= observed <= end
+                or not belongs_to_satellite(name, satellite.code)
+            ):
                 continue
             observation = name.partition("_c")[0]
             candidate = (key, size)
@@ -85,6 +93,8 @@ def _sync_stream(
     for key, size in sorted(candidates.values()):
         try:
             target = root.joinpath(*PurePosixPath(key).parts[1:])
+            if not target.resolve().is_relative_to(root):
+                raise OSError(f"Ruta de destino NOAA L2 fuera de su raíz: {target}")
             downloaded += _download(s3, satellite, key, size, target)
         except Exception:
             logger.exception("No se pudo descargar s3://%s/%s", satellite.bucket, key)
@@ -120,25 +130,42 @@ def sync_level2(
 
 
 def clean_level2(config: DownloadConfig, reference: datetime, logger: logging.Logger) -> int:
-    """Expire managed Level 2 inputs even when background acquisition is disabled."""
-    if not config.netcdf_retention_enabled:
+    """Expire managed Level 2 inputs using the configured NetCDF age limit.
+
+    A missing age limit means that age-based deletion is disabled. Unlike ABI
+    radiances, Level 2 streams have no DONE markers or scan-count policy, so
+    they must not silently fall back to an arbitrary 24-hour expiry.
+    """
+    age_hours = config.netcdf_max_age_hours
+    if not config.netcdf_retention_enabled or age_hours is None:
         return 0
-    cutoff = reference - timedelta(hours=min(config.netcdf_max_age_hours or 24, 24))
+
+    cutoff = reference - timedelta(hours=min(age_hours, 24))
     base = config.input_dir.resolve() / "G19"
     deleted = 0
     for product in LEVEL2_PRODUCTS:
         root = base / product
-        if root.resolve() != root:
+        if root.resolve() != root or root.is_symlink() or not root.is_dir():
             continue
         for path in root.glob("*/*/*/*.nc"):
-            observed = _observed_at(path.name)
-            if (observed is None or observed >= cutoff or path.is_symlink()
-                    or not path.resolve().is_relative_to(root)
-                    or not belongs_to_satellite(path.name, "G19")
-                    or not path.name.startswith(f"OR_{product}")):
+            if path.is_symlink() or not path.is_file():
                 continue
             try:
-                path.unlink(missing_ok=True)
+                if not path.resolve().is_relative_to(root):
+                    continue
+            except OSError:
+                logger.exception("No se pudo validar la ruta de retención: %s", path)
+                continue
+            observed = _observed_at(path.name)
+            if (
+                observed is None
+                or observed >= cutoff
+                or not belongs_to_satellite(path.name, "G19")
+                or not path.name.startswith(f"OR_{product}-")
+            ):
+                continue
+            try:
+                path.unlink()
                 deleted += 1
             except OSError:
                 logger.exception("No se pudo limpiar %s", path)
