@@ -82,9 +82,7 @@ def test_requests_are_read_only_from_productos_configurados(monkeypatch):
 def test_missing_productos_configurados_does_not_fallback_to_legacy_tab():
     repository = _repository()
 
-    with pytest.raises(
-        GoogleSheetsRepositoryError, match="PRODUCTOS_CONFIGURADOS"
-    ):
+    with pytest.raises(GoogleSheetsRepositoryError, match="PRODUCTOS_CONFIGURADOS"):
         repository.get_requests()
 
 
@@ -105,9 +103,7 @@ def test_existing_requests_sheet_with_missing_headers_reports_column_names():
     repository = _repository()
     repository._spreadsheet = _BadHeadersSpreadsheet()
 
-    with pytest.raises(
-        GoogleSheetsRepositoryError, match="faltan columnas requeridas"
-    ):
+    with pytest.raises(GoogleSheetsRepositoryError, match="faltan columnas requeridas"):
         repository._read_records("PRODUCTOS_CONFIGURADOS")
 
 
