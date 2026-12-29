@@ -252,6 +252,10 @@ publishers:
     enabled: true
     prune_inactive: true
     image_format: webp
+    # Solo afecta la copia de Dropbox. Los PNG locales se conservan intactos.
+    # Para volver a WebP sin pérdida, cambie webp_lossless a true.
+    webp_lossless: false
+    webp_quality: 85
     credentials_file: "secrets/dropbox.credentials.json"
     folder: "/Dirma_Products/GOES Service"
 
