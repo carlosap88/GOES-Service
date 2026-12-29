@@ -248,7 +248,7 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
     normalized = (positions - positions[0]) / (positions[-1] - positions[0])
     return LinearSegmentedColormap.from_list(
         path.stem,
-        list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist())),
+        list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist(), strict=True)),
         N=2048 if path.name.startswith("CIRA_") or path.name == IR_REFERENCE_CPT.name else 256,
     )
 
@@ -404,7 +404,7 @@ def apply_raster_colorbar(
             color=label_color,
             fontsize=label_size * 0.75,
         )
-        for tick, label in zip(colorbar.get_ticks(), colorbar.ax.get_xticklabels()):
+        for tick, label in zip(colorbar.get_ticks(), colorbar.ax.get_xticklabels(), strict=True):
             position = float(norm(tick))
             if reverse_axis:
                 position = 1 - position
