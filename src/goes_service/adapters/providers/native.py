@@ -54,11 +54,22 @@ class NativeDownloadProvider:
         exit_code = downloader.run() if at is None else downloader.run(at=at)
 
         if self.level2_enabled and at is None and exit_code not in {75, 130}:
-            level2_code = sync_level2(
-                downloader.s3, self.config, at or datetime.now(timezone.utc),
-                self.logger,
-            )
-            exit_code = exit_code or level2_code
+            try:
+                # La sincronización Level 2 comparte el mismo bloqueo que ABI.
+                with ProcessLock(self.config.lock_file, timeout=0):
+                    level2_code = sync_level2(
+                        downloader.s3,
+                        self.config,
+                        datetime.now(timezone.utc),
+                        self.logger,
+                    )
+            except LockError:
+                self.logger.warning(
+                    "Adquisición Level 2 omitida: otro proceso mantiene el bloqueo NOAA."
+                )
+                exit_code = 75
+            else:
+                exit_code = exit_code or level2_code
 
         if at is not None:
             self.logger.info("Retención NetCDF omitida durante la consulta histórica.")
