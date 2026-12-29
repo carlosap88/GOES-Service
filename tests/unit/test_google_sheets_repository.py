@@ -64,3 +64,24 @@ def test_requests_sheet_alias_falls_back_to_configured_products(monkeypatch):
 
     assert calls == ["SOLICITUDES", "PRODUCTOS_CONFIGURADOS"]
     assert rows == [{"DOMINIO_ID": "PERU", "ESTADO": "TRUE"}]
+
+
+class _BadHeadersWorksheet:
+    def get_all_records(self):
+        return [{"WRONG": "value"}]
+
+    def row_values(self, index: int):
+        return ["WRONG"]
+
+
+class _BadHeadersSpreadsheet:
+    def worksheet(self, name: str):
+        return _BadHeadersWorksheet()
+
+
+def test_existing_worksheet_with_missing_headers_reports_column_names():
+    repository = _repository()
+    repository._spreadsheet = _BadHeadersSpreadsheet()
+
+    with pytest.raises(GoogleSheetsRepositoryError, match="faltan columnas requeridas"):
+        repository._read_records("SOLICITUDES")
