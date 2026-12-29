@@ -104,12 +104,12 @@ def _sync_stream(
         "NOAA L2 | %s | %s | disponibles=%d | nuevos=%d",
         satellite.code, product, len(candidates), downloaded,
     )
-    return bool(candidates) and not failed
+    return not failed
 
 
 def sync_level2(
     s3: NoaaS3Client, config: DownloadConfig, reference: datetime,
-    logger: logging.Logger, *, historical: bool = False,
+    logger: logging.Logger,
 ) -> int:
     """Fill each stream's rolling window without emitting ABI READY markers."""
     start = reference - timedelta(hours=2)
