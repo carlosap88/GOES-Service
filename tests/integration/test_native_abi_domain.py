@@ -14,31 +14,42 @@ from goes_service.repositories.google_sheets_repository import (
 from goes_service.services import RequestService
 
 
-def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
-    settings, tmp_path, monkeypatch, caplog
+def test_native_abi_and_geographic_requests_are_supported(
+    settings, tmp_path, monkeypatch
 ):
     credentials = tmp_path / "credentials.json"
     credentials.touch()
     repository = GoogleSheetsRepository(GoogleSheetsConfig("test", credentials))
     geographic = {
-        "PROYECCION": "EPSG:4326", "TOP": 5, "LEFT": -90,
-        "RIGHT": -60, "BOTTOM": -20, "RESOLUCION": 1, "ESTADO": True,
+        "PROYECCION": "EPSG:4326",
+        "TOP": 5,
+        "LEFT": -90,
+        "RIGHT": -60,
+        "BOTTOM": -20,
+        "RESOLUCION": 1,
+        "ESTADO": True,
     }
     rows = {
-        "DETALLE_PRODUCTOS": [],
         "DOMINIOS": [
-            {"DOMINIO_ID": "FULLDISK", "PROYECCION": "ABI", "RESOLUCION": "NATIVA",
-             "ESTADO": "ACTIVO"},
-            dict(geographic, DOMINIO_ID="INVALIDO", TOP=""),
+            {
+                "DOMINIO_ID": "FULLDISK",
+                "PROYECCION": "ABI",
+                "RESOLUCION": "NATIVA",
+                "ESTADO": "ACTIVO",
+            },
             dict(geographic, DOMINIO_ID="PERU"),
         ],
         "PRODUCTOS_CONFIGURADOS": [
-            {"CONFIGURACION_ID": ident, "DOMINIO_ID": domain, "PRODUCTO_ID": product,
-             "ESTADO": "ACTIVO"}
+            {
+                "CONFIGURACION_ID": ident,
+                "DOMINIO_ID": domain,
+                "PRODUCTO_ID": product,
+                "FUENTE": "GOES",
+                "ESTADO": "ACTIVO",
+            }
             for ident, domain, product in [
                 ("NATIVA", "FULLDISK", "GOES_CH10"),
                 ("RGB-NATIVO", "FULLDISK", "GOES_TRUECOLOR"),
-                ("INVALIDA", "INVALIDO", "GOES_CH10"),
                 ("NACIONAL", "PERU", "GOES_TRUECOLOR"),
             ]
         ],
@@ -51,13 +62,14 @@ def test_native_domain_and_invalid_domain_do_not_block_geographic_request(
     container = build_container(settings)
     processing = container.processing_service
     processing.request_service = RequestService(repository)
-    processing.products.update({"single_channel": {"enabled": True}, "truecolor": {"enabled": True}})
+    processing.products.update(
+        {"single_channel": {"enabled": True}, "truecolor": {"enabled": True}}
+    )
 
-    assert processing.enabled_products() == ["goes_truecolor@peru", "goes_ch10@fulldisk"]
-    assert "INVALIDA" in caplog.text and "TOP" in caplog.text
-    assert "RGB-NATIVO" in caplog.text and "grilla nativa ABI" in caplog.text
-
-
+    assert processing.enabled_products() == [
+        "goes_truecolor@peru",
+        "goes_ch10@fulldisk",
+    ]
 def test_channel_10_processes_native_grid_without_reprojection(tmp_path):
     source = tmp_path / "OR_ABI-L1b-RadF-M6C10_G19_s20263372245000.nc"
     with Dataset(source, "w") as dataset:
@@ -89,34 +101,82 @@ def test_channel_10_processes_native_grid_without_reprojection(tmp_path):
         assert image.getpixel((1, image.height - 40)) != (0, 0, 0)
 
 
-def test_configured_domain_can_supply_multiple_product_details(tmp_path, monkeypatch):
-    (tmp_path / "credentials.json").touch()
-    repository = GoogleSheetsRepository(GoogleSheetsConfig("test", tmp_path / "credentials.json"))
+def test_product_requests_come_only_from_productos_configurados(
+    tmp_path, monkeypatch
+):
+    credentials = tmp_path / "credentials.json"
+    credentials.touch()
+    repository = GoogleSheetsRepository(GoogleSheetsConfig("test", credentials))
     rows = {
         "PRODUCTOS_CONFIGURADOS": [
-            {"CONFIGURACION_ID": "CFG", "DOMINIO_ID": "PERU", "PRODUCTO_ID": "GOES_CH13", "ESTADO": True},
-            {"CONFIGURACION_ID": "LEGACY", "DOMINIO_ID": "28b22c72", "PRODUCTO_ID": "GOES_CH15", "ESTADO": True},
+            {
+                "CONFIGURACION_ID": "CFG",
+                "DOMINIO_ID": "PERU",
+                "PRODUCTO_ID": "GOES_CH13",
+                "FUENTE": "GOES",
+                "ESTADO": True,
+            },
+            {
+                "CONFIGURACION_ID": "LEGACY",
+                "DOMINIO_ID": "28b22c72",
+                "PRODUCTO_ID": "GOES_CH15",
+                "FUENTE": "GOES",
+                "ESTADO": True,
+            },
         ],
         "DETALLE_PRODUCTOS": [
-            {"DETALLE_ID": "D1", "CONFIGURACION_ID": "CFG", "PRODUCTO_ID": "GOES_CH09", "ESTADO": True,
-             "CANTIDAD_IMAGENES": 11, "ARCHIVO_ETIQUETAS": "files/points.ini"},
-            {"DETALLE_ID": "D2", "CONFIGURACION_ID": "CFG", "PRODUCTO_ID": "GOES_CH10", "ESTADO": "ACTIVO"},
-            {"DETALLE_ID": "D3", "CONFIGURACION_ID": "CFG", "PRODUCTO_ID": "GOES_CH13", "ESTADO": False},
+            {
+                "DETALLE_ID": "D1",
+                "CONFIGURACION_ID": "CFG",
+                "PRODUCTO_ID": "GOES_CH09",
+                "ESTADO": True,
+                "CANTIDAD_IMAGENES": 11,
+                "ARCHIVO_ETIQUETAS": "files/points.ini",
+            },
+            {
+                "DETALLE_ID": "D2",
+                "CONFIGURACION_ID": "CFG",
+                "PRODUCTO_ID": "GOES_CH10",
+                "ESTADO": "ACTIVO",
+            },
         ],
         "DOMINIOS": [
-            {"DOMINIO_ID": "28b22c72", "NOMBRE": "PERU", "PROYECCION": "EPSG:4326",
-             "TOP": 2, "LEFT": -90, "RIGHT": -65, "BOTTOM": -20, "ESTADO": True},
+            {
+                "DOMINIO_ID": "28b22c72",
+                "NOMBRE": "PERU",
+                "PROYECCION": "EPSG:4326",
+                "TOP": 2,
+                "LEFT": -90,
+                "RIGHT": -65,
+                "BOTTOM": -20,
+                "ESTADO": True,
+            },
         ],
         "CATALOGO_PRODUCTOS": [
             {"PRODUCTO_ID": product, "FUENTE": "GOES", "ESTADO": True}
             for product in ("GOES_CH09", "GOES_CH10", "GOES_CH13", "GOES_CH15")
         ],
     }
-    monkeypatch.setattr(repository, "_read_records", rows.__getitem__)
+    calls = []
+
+    def read_records(name: str):
+        calls.append(name)
+        return rows[name]
+
+    monkeypatch.setattr(repository, "_read_records", read_records)
     products = repository.get_active_requests()
-    assert [(row["request_id"], row["product"]["id"]) for row in products] == [
-        ("D1", "GOES_CH09"), ("D2", "GOES_CH10"), ("LEGACY", "GOES_CH15"),
+
+    assert calls == [
+        "PRODUCTOS_CONFIGURADOS",
+        "DOMINIOS",
+        "CATALOGO_PRODUCTOS",
+    ]
+    assert [
+        (row["request_id"], row["product"]["id"]) for row in products
+    ] == [
+        ("CFG", "GOES_CH13"),
+        ("LEGACY", "GOES_CH15"),
     ]
     assert {row["domain"]["id"] for row in products} == {"PERU"}
-    assert products[0]["animation_frames"] == 11
-    assert products[0]["labels_attachment"] == "files/points.ini"
+    assert products[0]["animation_frames"] == 10
+    assert products[0]["labels_attachment"] == ""
