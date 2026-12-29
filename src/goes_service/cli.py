@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
 import json
 import logging
 import time
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 
 from goes_service import __version__
