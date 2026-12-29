@@ -21,10 +21,17 @@ provider:
   type: native_noaa
   product: ABI-L1b-RadF
   input_product: ABI-L1b-RadF
+  # Ordered fallback: GOES-19 → GOES-16 → GOES-18.
   satellites:
     - code: G19
       name: GOES-19
       bucket: noaa-goes19
+    - code: G16
+      name: GOES-16
+      bucket: noaa-goes16
+    - code: G18
+      name: GOES-18
+      bucket: noaa-goes18
   required_channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
   strict_complete: true
   ready_glob: "*.ready"
