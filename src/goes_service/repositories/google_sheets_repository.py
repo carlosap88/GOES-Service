@@ -407,7 +407,7 @@ class GoogleSheetsRepository:
     @classmethod
     def _build_domain(cls, row: dict[str, Any]) -> dict[str, Any]:
         projection = cls._text(row.get("PROYECCION"))
-        domain = {
+        domain: dict[str, Any] = {
             "id": cls._text(row.get("DOMINIO_ID")),
             "name": cls._text(row.get("NOMBRE")),
             "projection": projection,
