@@ -35,7 +35,7 @@ class NoaaS3Client:
         for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
             for item in page.get("Contents", []):
                 if item.get("Key", "").lower().endswith(".nc"):
-                    files.append(item)
+                    files.append(dict(item))
         return files
 
     def get_satellite_files(self, satellite: Satellite, reference_time: datetime) -> list[dict[str, Any]]:
