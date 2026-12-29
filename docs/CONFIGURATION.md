@@ -6,7 +6,7 @@ Las rutas relativas de datos, credenciales, SQLite y bloqueo se resuelven desde 
 
 En Windows, use rutas como `D:/GOES/data/input` en YAML. En una instalación Linux nueva con systemd, configure los datos persistentes bajo `/var/lib/goes-service` y conserve el archivo operativo en `/etc/goes-service/settings.yaml`.
 
-Sin Google Sheets, el servicio crea solicitudes locales para el manifiesto. Para activar productos meteorológicos, configure las solicitudes, dominios y entradas de catálogo en Google Sheets. `products` muestra la configuración técnica cargada. `run --dry-run --skip-download` muestra las ejecuciones que corresponderían a escaneos disponibles.
+Sin Google Sheets, el servicio crea solicitudes locales para el manifiesto. Para activar productos meteorológicos, configure las solicitudes, dominios y entradas de catálogo en Google Sheets. `products` muestra la configuración técnica cargada. `run --dry-run --skip-download` muestra las ejecuciones que corresponderían a escaneos disponibles. Para adjuntar puntos geográficos, la columna actual es `ARCHIVO_ETIQUETAS`; se mantiene compatibilidad con el nombre anterior `ARCHIVO_PUNTOS`.
 
 ## Publicación Dropbox y entradas auxiliares
 
