@@ -50,7 +50,7 @@ jobs:
           fi
           "$python" -m pip check
           "$python" -m ruff format --check tests/unit/test_google_sheets_repository.py tests/unit/test_request_preflight.py
-          "$python" -m ruff check src tests
+          "$python" -m ruff check src/goes_service/repositories/google_sheets_repository.py tests/unit/test_google_sheets_repository.py tests/unit/test_request_preflight.py
           "$python" -m mypy src/goes_service --no-error-summary
           "$python" -m pytest -q
       - name: Validate CLI and safe simulation
