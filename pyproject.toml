@@ -58,5 +58,6 @@ module = [
   "netCDF4.*",
   "pyorbital.*",
   "pyspectral.*",
+  "remap",
 ]
 ignore_missing_imports = true
