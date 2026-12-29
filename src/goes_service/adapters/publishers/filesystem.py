@@ -128,7 +128,7 @@ class FilesystemPublisher:
             return [item.image for item in publications]
 
         sources = [path for path in paths if path.suffix.lower() == ".png"]
-        aliases = {}
+        aliases: dict[tuple[Path, str | None], Path] = {}
         for path in sources:
             if not is_latest_image(path):
                 continue
@@ -139,7 +139,7 @@ class FilesystemPublisher:
             else:
                 aliases[path.parent, None] = path
         archives = [path for path in sources if not is_latest_image(path)]
-        published = []
+        published: list[Path] = []
         for source in archives:
             target = self.destination_for(source)
             if not dry_run and source.resolve() != target.resolve():
