@@ -100,7 +100,7 @@ class TrueColorProduct(BaseProduct):
             )
             axis = figure.add_axes((0.0, 0.0, 1.0, 1.0))
 
-            extent = [domain[0], domain[2], domain[1], domain[3]]
+            extent = (domain[0], domain[2], domain[1], domain[3])
             axis.imshow(rgb, extent=extent, origin="upper")
             axis.set_xlim(domain[0], domain[2])
             axis.set_ylim(domain[1], domain[3])
