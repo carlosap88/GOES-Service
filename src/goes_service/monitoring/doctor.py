@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import sqlite3
+import sys
 from dataclasses import dataclass
 from importlib import import_module
 from importlib.util import find_spec
 from shutil import which
-import sqlite3
-import sys
 
 from goes_service.core.config import Settings
 from goes_service.products.common.output_paths import latest_images_by_series
