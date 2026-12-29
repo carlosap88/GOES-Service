@@ -233,8 +233,14 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
         if parts[0] in {"B", "F", "N"} or len(parts) < 8:
             continue
         try:
-            samples[float(parts[0])] = tuple(float(value) for value in parts[1:4])
-            samples[float(parts[4])] = tuple(float(value) for value in parts[5:8])
+            first_color: tuple[float, float, float] = (
+                float(parts[1]), float(parts[2]), float(parts[3])
+            )
+            second_color: tuple[float, float, float] = (
+                float(parts[5]), float(parts[6]), float(parts[7])
+            )
+            samples[float(parts[0])] = first_color
+            samples[float(parts[4])] = second_color
         except ValueError:
             continue
     if len(samples) < 2:
