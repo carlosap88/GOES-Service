@@ -11,6 +11,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ['3.11', '3.12']
+      include:
+        - os: ubuntu-latest
+          python: '3.14'
     runs-on: ${{ matrix.os }}
     env:
       MPLBACKEND: Agg
@@ -37,6 +40,7 @@ jobs:
             python=.venv/bin/python
           fi
           "$python" -m pip check
+          "$python" -m ruff check src tests
           "$python" -m goes_service --config config/settings.example.yaml doctor
           "$python" -m goes_service --config config/settings.example.yaml run --dry-run --skip-download
           "$python" -m pytest -q
