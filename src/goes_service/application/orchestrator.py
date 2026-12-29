@@ -55,13 +55,14 @@ class Orchestrator:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run, **options)
         if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
-            observed_times = [
-                scan.observed_at.replace(
-                    tzinfo=scan.observed_at.tzinfo or timezone.utc
+            observed_times: list[datetime] = []
+            for scan in scans:
+                observed_at = scan.observed_at
+                if observed_at is None:
+                    continue
+                observed_times.append(
+                    observed_at.replace(tzinfo=observed_at.tzinfo or timezone.utc)
                 )
-                for scan in scans
-                if scan.observed_at is not None
-            ]
             latest = max(observed_times, default=None)
             if latest is None:
                 log.error("GOES | no se descubrieron escaneos locales completos con hora de observación.")
