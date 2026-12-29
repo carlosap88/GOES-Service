@@ -187,6 +187,7 @@ def test_active_request_snapshot_reads_requests_before_reference_tabs(monkeypatc
     assert len(result) == 1
     assert result[0]["product"]["id"] == "GOES_TRUECOLOR"
     assert result[0]["forecast"]["hour_start"] == 6
+    assert result[0]["forecast"]["days"] == "TODOS"
     assert result[0]["source"] == "GOES"
     assert repository.configuration_valid is True
     assert repository.snapshot_valid is True
