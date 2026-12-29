@@ -85,6 +85,7 @@ def _build_request_service(
 ) -> RequestService:
     sheets = settings.section("google_sheets")
 
+    repository: Any
     if not bool(sheets.get("enabled", False)):
         repository = _SettingsRequestRepository(
             settings.section("products")
