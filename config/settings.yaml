@@ -84,6 +84,9 @@ provider:
 
   strict_complete: true
 
+  # Descarga opcional de insumos GLM/ABI Level 2; no activa procesadores científicos.
+  level2_enabled: false
+
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
 
