@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.1 - 2026-12-28
+## 2.1.1 - 2026-12-29
 
 - Alinea la retención operacional: NetCDF e imágenes 12 h, temporales 6 h y logs 15 días.
 - Preserva los alias `*_latest` durante la limpieza de imágenes.
@@ -13,6 +13,7 @@
 - Amplía las etiquetas INI con colores independientes para texto y marcador, contorno negro, formas configurables y desplazamientos.
 - Documenta las recetas RGB disponibles y distingue las familias registradas de las que siguen pendientes de integración científica.
 - Añade pruebas de regresión para compresión WebP, reversión sin pérdida y estilos de etiquetas INI.
+- Valida el formato de imagen y los parámetros WebP durante la carga de configuración, antes de iniciar la publicación.
 - Refuerza la lectura de Google Sheets: compatibilidad entre `SOLICITUDES` y `PRODUCTOS_CONFIGURADOS`, diagnóstico de pestañas y validación de encabezados.
 - Añade prevalidación de la configuración operativa antes de procesar solicitudes; `doctor` comprueba la conexión y las referencias reales de Google Sheets.
 
