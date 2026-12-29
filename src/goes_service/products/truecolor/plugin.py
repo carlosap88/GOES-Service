@@ -98,7 +98,7 @@ class TrueColorProduct(BaseProduct):
             figure = plt.figure(
                 figsize=tuple(config.get("figure_size", [12, 10]))
             )
-            axis = figure.add_axes([0, 0, 1, 1])
+            axis = figure.add_axes((0.0, 0.0, 1.0, 1.0))
 
             extent = [domain[0], domain[2], domain[1], domain[3]]
             axis.imshow(rgb, extent=extent, origin="upper")
