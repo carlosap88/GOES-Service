@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.core.time import utcnow
+from goes_service.domain.models import ProductResult, Scan
 
 from .container import Container
 
@@ -18,7 +19,7 @@ class Orchestrator:
     def run(
         self, *, dry_run: bool = False, skip_download: bool = False,
         at: datetime | None = None, domain: str | None = None,
-    ):
+    ) -> tuple[list[Scan], list[ProductResult]]:
         native_provider = isinstance(self.c.provider, NativeDownloadProvider)
         live_cycle = at is None and not skip_download and native_provider
         processing = self.c.processing_service
@@ -30,26 +31,30 @@ class Orchestrator:
             if synchronize_dropbox:
                 processing.reconcile_dropbox(executions)
             log.info("No hay solicitudes GOES activas. Descarga NOAA omitida.")
-            if live_cycle and not dry_run:
+            if live_cycle and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
                 self.c.provider.clean_netcdf()
             return [], []
         options = {}
-        if native_provider:
+        options: dict[str, tuple[int, ...]] = {}
+        if isinstance(self.c.provider, NativeDownloadProvider):
             options["channels"] = processing.required_download_channels(
                 executions, self.c.provider.config.channels,
             )
         if not skip_download:
             try:
-                if live_cycle:
-                    self.c.provider.fetch(dry_run=dry_run, latest_only=True, **options)
-                elif at is None:
-                    self.c.provider.fetch(dry_run=dry_run, **options)
+                if isinstance(self.c.provider, NativeDownloadProvider):
+                    if live_cycle:
+                        self.c.provider.fetch(dry_run=dry_run, latest_only=True, **options)
+                    elif at is None:
+                        self.c.provider.fetch(dry_run=dry_run, **options)
+                    else:
+                        self.c.provider.fetch(dry_run=dry_run, at=at, **options)
                 else:
-                    self.c.provider.fetch(dry_run=dry_run, at=at, **options)
+                    self.c.provider.fetch(dry_run=dry_run)
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run, **options)
-        if at is None and not dry_run and native_provider:
+        if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
             latest = max(
                 (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
                  for scan in scans if scan.observed_at is not None),
