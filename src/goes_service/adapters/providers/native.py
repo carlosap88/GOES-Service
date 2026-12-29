@@ -51,10 +51,10 @@ class NativeDownloadProvider:
         )
         exit_code = downloader.run() if at is None else downloader.run(at=at)
 
-        if self.level2_enabled and exit_code != 130:
+        if self.level2_enabled and at is None and exit_code != 130:
             level2_code = sync_level2(
                 downloader.s3, self.config, at or datetime.now(timezone.utc),
-                self.logger, historical=at is not None,
+                self.logger,
             )
             exit_code = exit_code or level2_code
 
