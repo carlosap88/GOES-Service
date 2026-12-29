@@ -51,6 +51,10 @@ class GoogleSheetsConfig:
     def __post_init__(self) -> None:
         if not self.spreadsheet_id.strip():
             raise ValueError("spreadsheet_id no puede estar vacío")
+        if self.requests_sheet != "PRODUCTOS_CONFIGURADOS":
+            raise ValueError(
+                "La fuente de solicitudes debe ser PRODUCTOS_CONFIGURADOS."
+            )
 
         credentials = Path(self.credentials_file).expanduser().resolve()
 
