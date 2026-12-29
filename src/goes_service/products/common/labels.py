@@ -47,6 +47,8 @@ def read_labels(path: Path) -> list[Label]:
         row = data[section]
         try:
             lon, lat = row.getfloat("lon"), row.getfloat("lat")
+            if lon is None or lat is None:
+                raise ValueError("lon y lat son obligatorios")
             text = row.get("label", "").strip()
             offset_x = row.getfloat("x_offset", fallback=0.05)
             offset_y = row.getfloat("y_offset", fallback=0.05)
