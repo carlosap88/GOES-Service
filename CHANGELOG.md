@@ -13,6 +13,8 @@
 - Amplía las etiquetas INI con colores independientes para texto y marcador, contorno negro, formas configurables y desplazamientos.
 - Documenta las recetas RGB disponibles y distingue las familias registradas de las que siguen pendientes de integración científica.
 - Añade pruebas de regresión para compresión WebP, reversión sin pérdida y estilos de etiquetas INI.
+- Refuerza la lectura de Google Sheets: compatibilidad entre `SOLICITUDES` y `PRODUCTOS_CONFIGURADOS`, diagnóstico de pestañas y validación de encabezados.
+- Añade prevalidación de la configuración operativa antes de procesar solicitudes; `doctor` comprueba la conexión y las referencias reales de Google Sheets.
 
 
 ## 2.1.0 - 2026-07-21
