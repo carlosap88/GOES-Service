@@ -4,6 +4,8 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from goes_service.core.errors import LockError
+from goes_service.core.locking import ProcessLock
 from goes_service.download import Downloader
 from goes_service.download.auxiliary import clean_level2, sync_level2
 from goes_service.download.config import DownloadConfig
@@ -78,23 +80,37 @@ class NativeDownloadProvider:
         return exit_code
 
     def clean_netcdf(self) -> None:
-        if self.config.netcdf_retention_enabled:
-            deleted_files, cleaned_scans = NetcdfRetentionCleaner(
-                self.config,
-                self.logger,
-            ).clean()
-            deleted_files += clean_level2(self.config, datetime.now(timezone.utc), self.logger)
-            self.logger.info(
-                "Retención NetCDF finalizada: límite=%s, escaneos limpiados=%d, "
-                "archivos eliminados=%d.",
-                (
-                    f"{self.config.netcdf_max_age_hours} h"
-                    if self.config.netcdf_max_age_hours is not None
-                    else f"{self.config.netcdf_retention_scans} escaneos"
-                ),
-                cleaned_scans,
-                deleted_files,
-            )
-
-        else:
+        if not self.config.netcdf_retention_enabled:
             self.logger.info("Retención NetCDF desactivada para este almacenamiento.")
+            return
+
+        try:
+            # Comparte el bloqueo del descargador para no eliminar un archivo
+            # mientras una ejecución NOAA independiente todavía lo escribe.
+            with ProcessLock(self.config.lock_file, timeout=0):
+                deleted_files, cleaned_scans = NetcdfRetentionCleaner(
+                    self.config,
+                    self.logger,
+                ).clean()
+                deleted_files += clean_level2(
+                    self.config,
+                    datetime.now(timezone.utc),
+                    self.logger,
+                )
+        except LockError:
+            self.logger.warning(
+                "Retención NetCDF omitida: otro proceso mantiene el bloqueo NOAA."
+            )
+            return
+
+        self.logger.info(
+            "Retención NetCDF finalizada: límite=%s, escaneos limpiados=%d, "
+            "archivos eliminados=%d.",
+            (
+                f"{self.config.netcdf_max_age_hours} h"
+                if self.config.netcdf_max_age_hours is not None
+                else f"{self.config.netcdf_retention_scans} escaneos"
+            ),
+            cleaned_scans,
+            deleted_files,
+        )
