@@ -192,3 +192,41 @@ def test_level2_retention_works_without_network_acquisition(tmp_path):
     assert clean_level2(config, now, Mock()) == 1
     assert not old.exists()
     assert recent.exists() and unrelated.exists()
+
+
+def test_lock_contention_skips_level2_sync_and_retention(tmp_path):
+    from datetime import datetime, timezone
+
+    provider = NativeDownloadProvider(
+        default_download_config(tmp_path),
+        level2_enabled=True,
+    )
+    with (
+        patch("goes_service.adapters.providers.native.Downloader") as downloader,
+        patch("goes_service.adapters.providers.native.sync_level2") as sync_level2,
+        patch.object(provider, "clean_netcdf") as clean,
+    ):
+        downloader.return_value.run.return_value = 75
+        assert provider.fetch() == 75
+        sync_level2.assert_not_called()
+        clean.assert_not_called()
+
+
+def test_historical_query_does_not_sync_or_clean_level2(tmp_path):
+    from datetime import datetime, timezone
+
+    provider = NativeDownloadProvider(
+        default_download_config(tmp_path),
+        level2_enabled=True,
+    )
+    requested_at = datetime(2026, 12, 6, 12, tzinfo=timezone.utc)
+    with (
+        patch("goes_service.adapters.providers.native.Downloader") as downloader,
+        patch("goes_service.adapters.providers.native.sync_level2") as sync_level2,
+        patch.object(provider, "clean_netcdf") as clean,
+    ):
+        downloader.return_value.run.return_value = 0
+        assert provider.fetch(at=requested_at) == 0
+        downloader.return_value.run.assert_called_once_with(at=requested_at)
+        sync_level2.assert_not_called()
+        clean.assert_not_called()
