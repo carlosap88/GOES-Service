@@ -1,8 +1,7 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
-
-from dataclasses import replace
 
 from goes_service.download.auxiliary import clean_level2
 from goes_service.download.config import default_download_config
@@ -10,17 +9,15 @@ from goes_service.download.config import default_download_config
 
 def _level2_file(root: Path, scan_id: str, *, product: str = "GLM-L2-LCFA") -> Path:
     year, day, hour = scan_id[:4], scan_id[4:7], scan_id[7:9]
-    name = (
-        f"OR_{product}_G19_s{scan_id}00_e{scan_id}00_c{scan_id}00.nc"
-    )
+    name = f"OR_{product}_G19_s{scan_id}_e{scan_id}_c{scan_id}.nc"
     return root / year / day / hour / name
 
 
 def test_level2_retention_uses_configured_age_and_keeps_recent_files(tmp_path):
     config = replace(default_download_config(tmp_path), netcdf_max_age_hours=12)
     root = config.input_dir / "G19" / "GLM-L2-LCFA"
-    old = _level2_file(root, "202634011")
-    recent = _level2_file(root, "202634023")
+    old = _level2_file(root, "20263401100000")
+    recent = _level2_file(root, "20263402300000")
     unrelated = old.with_name(old.name.replace("OR_GLM-L2-LCFA", "custom"))
     for path in (old, recent, unrelated):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -35,7 +32,9 @@ def test_level2_retention_uses_configured_age_and_keeps_recent_files(tmp_path):
 
 def test_level2_retention_does_not_invent_age_when_unconfigured(tmp_path):
     config = default_download_config(tmp_path)
-    old = _level2_file(config.input_dir / "G19" / "GLM-L2-LCFA", "202634011")
+    old = _level2_file(
+        config.input_dir / "G19" / "GLM-L2-LCFA", "20263401100000"
+    )
     old.parent.mkdir(parents=True)
     old.touch()
 
@@ -50,7 +49,9 @@ def test_level2_retention_respects_global_retention_switch(tmp_path):
         netcdf_max_age_hours=12,
         netcdf_retention_enabled=False,
     )
-    old = _level2_file(config.input_dir / "G19" / "GLM-L2-LCFA", "202634011")
+    old = _level2_file(
+        config.input_dir / "G19" / "GLM-L2-LCFA", "20263401100000"
+    )
     old.parent.mkdir(parents=True)
     old.touch()
 
@@ -62,7 +63,7 @@ def test_level2_retention_respects_global_retention_switch(tmp_path):
 def test_level2_retention_does_not_follow_product_root_symlink(tmp_path):
     config = replace(default_download_config(tmp_path), netcdf_max_age_hours=12)
     outside = tmp_path / "outside"
-    old = _level2_file(outside, "202634011")
+    old = _level2_file(outside, "20263401100000")
     old.parent.mkdir(parents=True)
     old.touch()
     g19 = config.input_dir / "G19"
