@@ -10,8 +10,8 @@ from rich.table import Table
 from rich.text import Text
 
 from goes_service import __version__
-from goes_service.products.common.output_paths import is_latest_image
 from goes_service.domain.models import RunStatus
+from goes_service.products.common.output_paths import is_latest_image
 
 console = Console()
 
