@@ -83,8 +83,11 @@ def test_empty_level2_windows_are_not_reported_as_download_failures(tmp_path):
 
     config = default_download_config(tmp_path)
     reference = datetime(2026, 12, 7, 0, tzinfo=timezone.utc)
-    with patch("goes_service.download.auxiliary._sync_stream", return_value=False):
-        assert sync_level2(Mock(), config, reference, Mock()) == 0
+    # An empty NOAA listing is a healthy result, not a failed download.
+    # Exercise the real stream implementation instead of mocking its status.
+    s3 = Mock()
+    s3.list_nc_files.return_value = []
+    assert sync_level2(s3, config, reference, Mock()) == 0
 
 
 def test_level2_retention_plan_is_non_destructive(tmp_path):
