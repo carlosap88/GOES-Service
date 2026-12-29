@@ -52,10 +52,17 @@ provider:
   product: "ABI-L1b-RadF"
   input_product: "ABI-L1b-RadF"
 
+  # Orden de prioridad y respaldo: GOES-19 → GOES-16 → GOES-18.
   satellites:
     - name: "GOES-19"
       code: "G19"
       bucket: "noaa-goes19"
+    - name: "GOES-16"
+      code: "G16"
+      bucket: "noaa-goes16"
+    - name: "GOES-18"
+      code: "G18"
+      bucket: "noaa-goes18"
 
   # Conjunto ABI completo requerido por productos individuales y multiespectrales.
   required_channels:
