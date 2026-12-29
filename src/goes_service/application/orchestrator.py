@@ -34,26 +34,25 @@ class Orchestrator:
             if live_cycle and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
                 self.c.provider.clean_netcdf()
             return [], []
-        options = {}
-        options: dict[str, tuple[int, ...]] = {}
+        channels: tuple[int, ...] | None = None
         if isinstance(self.c.provider, NativeDownloadProvider):
-            options["channels"] = processing.required_download_channels(
+            channels = processing.required_download_channels(
                 executions, self.c.provider.config.channels,
             )
         if not skip_download:
             try:
                 if isinstance(self.c.provider, NativeDownloadProvider):
                     if live_cycle:
-                        self.c.provider.fetch(dry_run=dry_run, latest_only=True, **options)
+                        self.c.provider.fetch(dry_run=dry_run, latest_only=True, channels=channels)
                     elif at is None:
-                        self.c.provider.fetch(dry_run=dry_run, **options)
+                        self.c.provider.fetch(dry_run=dry_run, channels=channels)
                     else:
-                        self.c.provider.fetch(dry_run=dry_run, at=at, **options)
+                        self.c.provider.fetch(dry_run=dry_run, at=at, channels=channels)
                 else:
                     self.c.provider.fetch(dry_run=dry_run)
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
-        scans = self.c.discovery_service.execute(persist=not dry_run, **options)
+        scans = self.c.discovery_service.execute(persist=not dry_run, channels=channels)
         if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
             observed_times: list[datetime] = []
             for scan in scans:
@@ -94,9 +93,11 @@ class Orchestrator:
         else:
             results = self.c.processing_service.execute(
                 available_scan_ids=[scan.scan_id for scan in scans],
-                domain=domain, publish=at is None, newest_first=at is None,
+                domain=domain,
+                publish=at is None,
+                newest_first=at is None,
                 limit=1 if live_cycle else 100,
-                **({"executions": executions} if executions is not None else {}),
+                executions=executions,
             )
         if synchronize_dropbox:
             processing.reconcile_dropbox(executions)
