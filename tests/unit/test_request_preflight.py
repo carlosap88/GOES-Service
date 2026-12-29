@@ -1,6 +1,9 @@
 import pytest
 
 from goes_service.application.services import ProcessingService
+from types import SimpleNamespace
+
+from goes_service.application.orchestrator import Orchestrator
 from goes_service.services import RequestService
 
 
@@ -70,3 +73,25 @@ def test_processing_preflight_rejects_invalid_snapshot_before_execution():
 
     with pytest.raises(ValueError, match="no superó la validación"):
         processing._executions()
+
+
+class CountingProvider:
+    def __init__(self):
+        self.fetch_calls = 0
+    def fetch(self, **kwargs):
+        self.fetch_calls += 1
+
+
+def test_invalid_appsheet_snapshot_stops_before_noaa_provider_fetch():
+    processing = object.__new__(ProcessingService)
+    processing.request_service = RequestService(
+        ConfigurationRepository(snapshot_valid=False, configuration_valid=False)
+    )
+    provider = CountingProvider()
+    container = SimpleNamespace(
+        provider=provider,
+        processing_service=processing,
+    )
+    with pytest.raises(ValueError, match="no superó la validación"):
+        Orchestrator(container).run()
+    assert provider.fetch_calls == 0
