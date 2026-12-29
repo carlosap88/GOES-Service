@@ -34,7 +34,7 @@ def add_product_header(
     minimum_size = min(12, max(1, image.width // 4))
     font_size = max(minimum_size, round(image.width * 0.021))
     font = ImageFont.truetype(str(font_path), size=font_size)
-    padding = min(max(1, round(font.size * 0.45)), image.width // 8)
+    padding = int(min(max(1, round(font.size * 0.45)), image.width // 8))
     available_width = image.width - 2 * padding
     if font.getlength(title) > available_width and font.size > minimum_size:
         size = max(minimum_size, int(font.size * available_width / font.getlength(title)))
