@@ -1,10 +1,10 @@
 name: Installation and quality
 
 on:
-  push:
-    branches:
-      - fix/2.1.1-production-hardening
   pull_request:
+    branches:
+      - integration/goes-service-v2.1.1-complete
+  workflow_dispatch:
 
 permissions:
   contents: read
