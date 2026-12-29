@@ -17,7 +17,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 import numpy as np
 from cartopy.io.shapereader import Reader
 from matplotlib.cm import ScalarMappable
-from matplotlib.colors import Colormap, FuncNorm, ListedColormap, Normalize
+from matplotlib.colors import Colormap, FuncNorm, LinearSegmentedColormap, ListedColormap, Normalize
 from PIL import Image
 
 from .branding import LogoBox
