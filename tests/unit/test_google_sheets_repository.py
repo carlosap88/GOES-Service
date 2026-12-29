@@ -126,9 +126,11 @@ def test_active_request_snapshot_reads_requests_before_reference_tabs(monkeypatc
         "CONFIGURACION_ID": "CFG-01",
         "DOMINIO_ID": "PERU",
         "PRODUCTO_ID": "GOES_TRUECOLOR",
+        "FUENTE": "GOES",
         "ESTADO": "TRUE",
         "PRIORIDAD": "ALTA",
         "CICLO": "00Z",
+        "DIAS": "TODOS",
         "HORA_INI": "06",
         "HORA_FIN": "18",
         "INTERVALO": "10",
@@ -167,6 +169,7 @@ def test_active_request_snapshot_reads_requests_before_reference_tabs(monkeypatc
     assert result[0]["product"]["id"] == "GOES_TRUECOLOR"
     assert result[0]["forecast"]["hour_start"] == 6
     assert result[0]["forecast"]["hour_end"] == 18
+    assert result[0]["source"] == "GOES"
     assert repository.configuration_valid is True
     assert repository.snapshot_valid is True
 
@@ -178,3 +181,29 @@ def test_google_sheets_config_rejects_legacy_request_tab():
             credentials_file="missing-service-account.json",
             requests_sheet="SOLICITUDES",
         )
+
+
+def test_invalid_active_reference_invalidates_entire_operational_snapshot(monkeypatch):
+    repository = _repository()
+    request_rows = [
+        {"CONFIGURACION_ID": "CFG-OK", "DOMINIO_ID": "PERU", "PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES", "ESTADO": "TRUE", "PRIORIDAD": "ALTA", "CICLO": "00Z", "DIAS": "TODOS", "HORA_INI": "06", "INTERVALO": "10"},
+        {"CONFIGURACION_ID": "CFG-BAD", "DOMINIO_ID": "DOMINIO_INEXISTENTE", "PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES", "ESTADO": "TRUE", "PRIORIDAD": "NORMAL", "CICLO": "00Z", "DIAS": "TODOS", "HORA_INI": "06", "INTERVALO": "10"},
+    ]
+    domain_rows = [{"DOMINIO_ID": "PERU", "NOMBRE": "PERU", "ESTADO": "TRUE", "PROYECCION": "ABI"}]
+    product_rows = [{"PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES", "ACTIVO": "TRUE", "CATEGORIA": "IMAGEN"}]
+    def read_records(name: str):
+        return {"PRODUCTOS_CONFIGURADOS": request_rows, "DOMINIOS": domain_rows, "CATALOGO_PRODUCTOS": product_rows}[name]
+    monkeypatch.setattr(repository, "_read_records", read_records)
+    result = repository.get_active_requests()
+    assert len(result) == 1
+    assert repository.configuration_valid is False
+    assert repository.snapshot_valid is False
+
+
+def test_request_source_column_takes_precedence_over_product_catalog():
+    request = GoogleSheetsRepository._build_request(
+        request={"FUENTE": "OTRA_FUENTE"},
+        domain={"DOMINIO_ID": "PERU", "PROYECCION": "ABI"},
+        product={"PRODUCTO_ID": "GOES_TRUECOLOR", "FUENTE": "GOES"},
+    )
+    assert request["source"] == "OTRA_FUENTE"
