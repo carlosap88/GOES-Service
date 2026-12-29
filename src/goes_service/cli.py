@@ -4,10 +4,10 @@ import argparse
 import json
 import logging
 import time
-from typing import Any
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from goes_service import __version__
 from goes_service.adapters.providers.native import NativeDownloadProvider
