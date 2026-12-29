@@ -116,7 +116,7 @@ class GoogleSheetsRepository:
         self.snapshot_valid = False
         self.configuration_valid = False
         self._invalid_configuration = False
-        requests = self._configured_products()
+        requests = self.get_requests()
         domains = self._read_records(self._config.domains_sheet)
         products = self._read_records(self._config.products_sheet)
 
@@ -217,45 +217,6 @@ class GoogleSheetsRepository:
         self.snapshot_valid = not self._invalid_configuration
         return active_requests
 
-    def _configured_products(self) -> list[dict[str, Any]]:
-        configurations = self.get_requests()
-        try:
-            details = self._read_records("DETALLE_PRODUCTOS")
-        except GoogleSheetsRepositoryError as exc:
-            if not isinstance(exc.__cause__, gspread.WorksheetNotFound):
-                raise
-            return configurations
-
-        parents = {
-            self._text(row.get("CONFIGURACION_ID")): row
-            for row in configurations if self._text(row.get("CONFIGURACION_ID"))
-        }
-        with_details = set()
-        products = []
-        for detail in details:
-            detail_id = self._text(detail.get("DETALLE_ID"))
-            parent_id = self._text(detail.get("CONFIGURACION_ID"))
-            parent = parents.get(parent_id)
-            if not detail_id or parent is None:
-                self._invalid_configuration = True
-                log.warning("Detalle de producto %r omitido: ID o configuración %r inválidos.", detail_id, parent_id)
-                continue
-            with_details.add(parent_id)
-            if not self._as_bool(parent.get("ESTADO")):
-                continue
-            products.append(dict(
-                detail,
-                DOMINIO_ID=parent.get("DOMINIO_ID"),
-                FECHA_CONFIGURACION=parent.get("FECHA_CONFIGURACION"),
-            ))
-
-        products.extend(
-            row for row in configurations
-            if self._text(row.get("CONFIGURACION_ID")) not in with_details
-            and self._text(row.get("PRODUCTO_ID"))
-        )
-        return products
-
     def get_domains(self) -> list[dict[str, Any]]:
         """Devuelve los dominios registrados."""
 
@@ -267,25 +228,9 @@ class GoogleSheetsRepository:
         return self._read_records(self._config.products_sheet)
 
     def get_requests(self) -> list[dict[str, Any]]:
-        """Devuelve todas las solicitudes."""
+        """Lee las solicitudes exclusivamente desde PRODUCTOS_CONFIGURADOS."""
 
-        name = self._config.requests_sheet
-        alternatives = {
-            "SOLICITUDES": "PRODUCTOS_CONFIGURADOS",
-            "PRODUCTOS_CONFIGURADOS": "SOLICITUDES",
-        }
-        try:
-            return self._read_records(name)
-        except GoogleSheetsRepositoryError as exc:
-            if name not in alternatives or not isinstance(exc.__cause__, gspread.WorksheetNotFound):
-                raise
-            alternative = alternatives[name]
-            log.warning(
-                "La pestaña configurada %r no existe; se intentará usar %r.",
-                name,
-                alternative,
-            )
-            return self._read_records(alternative)
+        return self._read_records(self._config.requests_sheet)
 
     def _read_records(self, worksheet_name: str) -> list[dict[str, Any]]:
         """Lee una hoja y devuelve sus filas como diccionarios."""
@@ -296,12 +241,12 @@ class GoogleSheetsRepository:
             worksheet = spreadsheet.worksheet(worksheet_name)
             rows = worksheet.get_all_records()
             required = {
-                self._config.requests_sheet: {"DOMINIO_ID", "ESTADO"},
-                "SOLICITUDES": {"DOMINIO_ID", "ESTADO"},
-                "PRODUCTOS_CONFIGURADOS": {"DOMINIO_ID", "ESTADO"},
+                self._config.requests_sheet: {
+                    "DOMINIO_ID", "PRODUCTO_ID", "ESTADO", "PRIORIDAD",
+                    "CICLO", "HORA_INI", "INTERVALO",
+                },
                 self._config.domains_sheet: {"DOMINIO_ID", "NOMBRE", "ESTADO"},
                 self._config.products_sheet: {"PRODUCTO_ID"},
-                "DETALLE_PRODUCTOS": {"DETALLE_ID", "CONFIGURACION_ID", "PRODUCTO_ID", "ESTADO"},
             }.get(worksheet_name, set())
             if required:
                 headers = set(rows[0]) if rows else set(worksheet.row_values(1))
@@ -393,7 +338,7 @@ class GoogleSheetsRepository:
             "forecast": {
                 "cycle": cls._text(request.get("CICLO")),
                 "hour_start": cls._optional_int(
-                    request.get("FH_INICIO")
+                    request.get("HORA_INI", request.get("FH_INICIO"))
                 ),
                 "hour_end": cls._optional_int(
                     request.get("FH_FIN")
