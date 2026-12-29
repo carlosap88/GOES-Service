@@ -73,3 +73,15 @@ def test_level2_retention_does_not_follow_product_root_symlink(tmp_path):
     now = datetime(2026, 12, 7, 0, tzinfo=timezone.utc)
     assert clean_level2(config, now, Mock()) == 0
     assert old.is_file()
+
+
+def test_empty_level2_windows_are_not_reported_as_download_failures(tmp_path):
+    from datetime import datetime, timezone
+    from unittest.mock import patch
+
+    from goes_service.download.auxiliary import sync_level2
+
+    config = default_download_config(tmp_path)
+    reference = datetime(2026, 12, 7, 0, tzinfo=timezone.utc)
+    with patch("goes_service.download.auxiliary._sync_stream", return_value=False):
+        assert sync_level2(Mock(), config, reference, Mock()) == 0
