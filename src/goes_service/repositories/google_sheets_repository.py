@@ -210,8 +210,11 @@ class GoogleSheetsRepository:
                 continue
             active_requests.append(normalized)
 
+        # Row-level defects are isolated above and must not invalidate the
+        # entire workbook. configuration_valid represents structural integrity;
+        # snapshot_valid remains false when any active row was rejected, which
+        # prevents destructive reconciliation based on an incomplete snapshot.
         self.snapshot_valid = not self._invalid_configuration
-        self.configuration_valid = not self._invalid_configuration
         return active_requests
 
     def _configured_products(self) -> list[dict[str, Any]]:
