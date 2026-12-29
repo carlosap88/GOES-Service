@@ -29,6 +29,22 @@ LEVEL2_PRODUCTS = (
 )
 
 
+def _safe_child(path: Path, root: Path) -> bool:
+    """Reject symlinks in every path component and any escape from root."""
+    try:
+        relative = path.relative_to(root)
+        current = root
+        if root.is_symlink():
+            return False
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                return False
+        return path.resolve().is_relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _observed_at(name: str) -> datetime | None:
     scan_id = extract_scan_id(name)
     return scan_id_to_datetime(scan_id) if scan_id else None
@@ -93,8 +109,8 @@ def _sync_stream(
     for key, size in sorted(candidates.values()):
         try:
             target = root.joinpath(*PurePosixPath(key).parts[1:])
-            if not target.resolve().is_relative_to(root):
-                raise OSError(f"Ruta de destino NOAA L2 fuera de su raíz: {target}")
+            if not _safe_child(target, root):
+                raise OSError(f"Ruta de destino NOAA L2 no segura: {target}")
             downloaded += _download(s3, satellite, key, size, target)
         except Exception:
             logger.exception("No se pudo descargar s3://%s/%s", satellite.bucket, key)
@@ -143,13 +159,7 @@ def plan_level2(config: DownloadConfig, reference: datetime, logger: logging.Log
         if root.resolve() != root or root.is_symlink() or not root.is_dir():
             continue
         for path in root.glob("*/*/*/*.nc"):
-            if path.is_symlink() or not path.is_file():
-                continue
-            try:
-                if not path.resolve().is_relative_to(root):
-                    continue
-            except OSError:
-                logger.exception("No se pudo validar la ruta de retención: %s", path)
+            if not path.is_file() or not _safe_child(path, root):
                 continue
             observed = _observed_at(path.name)
             if (
