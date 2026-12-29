@@ -323,6 +323,9 @@ class GoogleSheetsRepository:
                 f"No existe la hoja {worksheet_name!r}.{suffix}"
             ) from exc
 
+        except GoogleSheetsRepositoryError:
+            raise
+
         except Exception as exc:
             raise GoogleSheetsRepositoryError(
                 f"No se pudo leer la hoja {worksheet_name!r}"
