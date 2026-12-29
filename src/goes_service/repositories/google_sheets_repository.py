@@ -214,11 +214,11 @@ class GoogleSheetsRepository:
                 continue
             active_requests.append(normalized)
 
-        # Row-level defects are isolated above and must not invalidate the
-        # entire workbook. configuration_valid represents structural integrity;
-        # snapshot_valid remains false when any active row was rejected, which
-        # prevents destructive reconciliation based on an incomplete snapshot.
-        self.snapshot_valid = not self._invalid_configuration
+        # Fail closed: an active request with an unresolved domain/product or
+        # invalid parameters invalidates the whole operational snapshot. The
+        # orchestrator checks configuration_valid before any NOAA operation.
+        self.configuration_valid = not self._invalid_configuration
+        self.snapshot_valid = self.configuration_valid
         return active_requests
 
     def get_domains(self) -> list[dict[str, Any]]:
@@ -246,8 +246,8 @@ class GoogleSheetsRepository:
             rows = worksheet.get_all_records()
             required = {
                 self._config.requests_sheet: {
-                    "DOMINIO_ID", "PRODUCTO_ID", "ESTADO", "PRIORIDAD",
-                    "CICLO", "HORA_INI", "INTERVALO",
+                    "DOMINIO_ID", "PRODUCTO_ID", "FUENTE", "ESTADO",
+                    "PRIORIDAD", "CICLO", "DIAS", "HORA_INI", "INTERVALO",
                 },
                 self._config.domains_sheet: {"DOMINIO_ID", "NOMBRE", "ESTADO"},
                 self._config.products_sheet: {"PRODUCTO_ID"},
@@ -327,7 +327,7 @@ class GoogleSheetsRepository:
                 or cls._text(request.get("ARCHIVO_PUNTOS"))
             ),
 
-            "source": cls._text(product.get("FUENTE")).upper(),
+            "source": (cls._text(request.get("FUENTE")) or cls._text(product.get("FUENTE"))).upper(),
 
             "domain": cls._build_domain(domain),
 
