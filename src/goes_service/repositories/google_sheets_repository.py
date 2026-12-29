@@ -174,6 +174,13 @@ class GoogleSheetsRepository:
             effective_source = request_source or self._text(
                 product.get("FUENTE") if product is not None else ""
             ).upper()
+            if not effective_source:
+                self._invalid_configuration = True
+                log.warning(
+                    "Solicitud activa %r sin FUENTE ni producto clasificable.",
+                    self._text(request.get("CONFIGURACION_ID")),
+                )
+                continue
             if effective_source != "GOES":
                 continue
 
