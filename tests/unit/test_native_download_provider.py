@@ -242,3 +242,22 @@ def test_retention_skips_when_downloader_lock_is_busy(tmp_path):
         provider.clean_netcdf()
         cleaner.assert_not_called()
         clean_level2.assert_not_called()
+
+
+def test_level2_sync_skips_when_noaa_lock_is_busy(tmp_path):
+    from goes_service.core.errors import LockError
+
+    provider = NativeDownloadProvider(
+        default_download_config(tmp_path),
+        level2_enabled=True,
+    )
+    with (
+        patch("goes_service.adapters.providers.native.Downloader") as downloader,
+        patch("goes_service.adapters.providers.native.ProcessLock", side_effect=LockError("busy")),
+        patch("goes_service.adapters.providers.native.sync_level2") as sync_level2,
+        patch.object(provider, "clean_netcdf") as clean,
+    ):
+        downloader.return_value.run.return_value = 0
+        assert provider.fetch() == 75
+        sync_level2.assert_not_called()
+        clean.assert_not_called()
