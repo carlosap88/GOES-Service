@@ -64,7 +64,7 @@ def list_folders(credentials_file: Path, path: str, *, recursive: bool = False) 
         raise ValueError("Use una ruta Dropbox que empiece con /.")
     with _authenticated_client(credentials_file) as client:
         page = client.files_list_folder(path.rstrip("/"), recursive=recursive)
-        result = []
+        result: list[str] = []
         while True:
             result.extend(
                 entry.path_display for entry in page.entries if isinstance(entry, files.FolderMetadata)
@@ -102,7 +102,7 @@ class DropboxPublisher:
     def from_credentials(
         cls, credentials_file: Path, root: str, *, image_format: str = "png",
         webp_lossless: bool = True, webp_quality: int = 85,
-    ):
+    ) -> DropboxPublisher:
         return cls(
             _authenticated_client(credentials_file),
             root,
