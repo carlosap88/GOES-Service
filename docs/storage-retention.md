@@ -8,15 +8,18 @@ limpieza independiente.
 
 | Recurso | Retención | Regla |
 |---|---:|---|
-| NetCDF ABI y `.nc.aux.xml` | 12 horas | Solo escaneos con marcador DONE y vencidos |
+| NetCDF ABI-RadF y `.nc.aux.xml` | 12 horas | Solo escaneos con marcador DONE y vencidos |
+| Entradas auxiliares GLM/ABI Level 2 | 12 horas | Por hora de observación; solo si se habilita su adquisición |
 | Imágenes procesadas | 12 horas | Por fecha de modificación, recursivo |
 | Alias `*_latest.png` y equivalentes | Permanente | Se conservan para publicación y sobrescritura |
 | Temporales | 6 horas | Limpieza posterior al ciclo |
 | Logs | 15 días | Se conserva el log activo y los respaldos recientes |
 | SQLite y marcadores | Sin borrado automático | Estado operativo e histórico |
 
-Los escaneos READY, PROCESSING, ERROR o sin marcador DONE se preservan.
-Los enlaces simbólicos no se siguen ni se eliminan. La limpieza GOES solo actúa
+Los escaneos ABI-RadF READY, PROCESSING, ERROR o sin marcador DONE se preservan.
+Las entradas auxiliares GLM/ABI Level 2 no participan todavía en el flujo de
+procesamiento y se vencen por su hora de observación. Los enlaces simbólicos
+no se siguen ni se eliminan. La limpieza GOES solo actúa
 sobre las rutas configuradas en GOES-Service y no toca GFS, WRF ni respaldos
 externos.
 

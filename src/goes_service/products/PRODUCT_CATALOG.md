@@ -1,6 +1,21 @@
 # Catálogo de productos GOES Service
 
+## Inventario y estado de integración
+
+El catálogo distingue los productos que cuentan con procesador ejecutable de las familias reservadas para desarrollo. Una carpeta, una entrada de catálogo o la disponibilidad de un archivo NOAA no constituyen por sí solas un producto terminado. La implementación actual registra 38 identificadores `PRODUCTO_ID` ejecutables, incluidos 16 canales ABI y 15 recetas RGB.
+
+### Familias reservadas, aún no integradas como productos ejecutables
+
+Estas familias se mantienen en el inventario para no perder los productos discutidos, pero no deben activarse en `CATALOGO_PRODUCTOS` hasta que exista descarga, lectura de variables, control de calidad, algoritmo, salida y pruebas:
+
+- **GLM:** densidad de grupos y densidad/conteo de destellos a partir de `GLM-L2-LCFA`.
+- **ABI Level 2:** RRQPEF, DMWF/DMWVF, ACMF/ACTPF, ACHAF/ACHTF/CTPF, CODF/CPSF, SSTF y TPWF. ACSPO SST y GREMLIN requieren integración específica.
+- **CLAVR-x:** máscara, fase, altura, espesor geométrico, capas, espesor óptico y tamaño efectivo de partícula.
+- **Microondas y multisensor:** TPW combinado, ALPW por capas, transporte de vapor y bandas ABI simuladas sin nubes.
+- **Variantes CIRA/ABI:** GeoDEBRA, DEBRA polvo, GeoDust, GeoFire, GeoProxy, GeoSST, ProxyVis, albedo de onda corta, nieve/nubes, diferencias de ventana dividida y variantes asociadas.
+
 ## Productos existentes
+
 
 - `GOES_CH01` a `GOES_CH16` y `GOES_CH09_ALT` para el realce alternativo de B09.
 - `GOES_TRUECOLOR`, `GOES_RGB_DIA_NOCHE_DIRMA` y `GOES_SIMPLE_WATER_VAPOR`, calculados con datos ABI.
@@ -35,7 +50,7 @@ Topes convectivos tropicales sigue la [receta GOES-ABI de CIRA/RAMSDIS](https://
 
 ## Entradas NOAA para GLM y ABI Level 2
 
-El proveedor NOAA nativo de GOES-19 consulta estas fuentes en cada ciclo. Descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos archivos es de hasta 24 horas si está habilitada la limpieza NetCDF. `provider.level2_enabled: false` desactiva la descarga adicional.
+Cuando `provider.level2_enabled: true`, el proveedor NOAA nativo consulta estas fuentes de GOES-19 en cada ciclo y descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos insumos es de hasta 12 horas. Esta adquisición es opcional y no genera por sí misma productos procesados; en la configuración incluida permanece desactivada mediante `provider.level2_enabled: false`.
 
 | Entrada NetCDF | Datos |
 | --- | --- |

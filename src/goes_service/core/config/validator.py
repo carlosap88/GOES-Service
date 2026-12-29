@@ -200,6 +200,29 @@ def _validate_retention(settings: Settings) -> None:
             raise ConfigurationError(f"retention.{key} debe ser un entero positivo")
 
 
+
+def _validate_publishers(settings: Settings) -> None:
+    """Valida las opciones de publicación externa antes de iniciar el ciclo."""
+    publishers = settings.section("publishers")
+    dropbox = publishers.get("dropbox", {})
+    if not isinstance(dropbox, dict):
+        raise ConfigurationError("publishers.dropbox debe ser un mapa YAML")
+
+    for key in ("enabled", "prune_inactive", "webp_lossless"):
+        value = dropbox.get(key)
+        if value is not None and not isinstance(value, bool):
+            raise ConfigurationError(f"publishers.dropbox.{key} debe ser true o false")
+
+    image_format = dropbox.get("image_format", "png")
+    if not isinstance(image_format, str) or image_format.strip().lower() not in {"png", "webp"}:
+        raise ConfigurationError("publishers.dropbox.image_format debe ser png o webp")
+
+    quality = dropbox.get("webp_quality", 85)
+    if type(quality) is not int or not 1 <= quality <= 100:
+        raise ConfigurationError(
+            "publishers.dropbox.webp_quality debe ser un entero entre 1 y 100"
+        )
+
 def validate_settings(settings: Settings) -> None:
     """Valida la configuración completa del servicio."""
 
@@ -231,4 +254,5 @@ def validate_settings(settings: Settings) -> None:
 
     _validate_provider(settings)
     _validate_retention(settings)
+    _validate_publishers(settings)
     _validate_domains(settings)

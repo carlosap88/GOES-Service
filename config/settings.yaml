@@ -84,6 +84,9 @@ provider:
 
   strict_complete: true
 
+  # Descarga opcional de insumos GLM/ABI Level 2; no activa procesadores científicos.
+  level2_enabled: false
+
   ready_glob: "*.ready"
   scan_glob: "**/*.nc"
 
@@ -258,6 +261,9 @@ publishers:
     enabled: true
     prune_inactive: true
     image_format: webp
+    # Solo afecta a la copia de Dropbox; los PNG locales permanecen intactos.
+    webp_lossless: false
+    webp_quality: 85
     credentials_file: "secrets/dropbox.credentials.json"
     folder: "/Dirma_Products/GOES Service"
 
@@ -294,7 +300,7 @@ google_sheets:
   spreadsheet_id: "1lL2_PKroMMZPmaTutLE5sIu85UfKMnvOo_9MpiXVi6s"
   credentials_file: "secrets/gestion-de-datos-467614-650ed9dc9f9e.json"
   configurations_sheet: "PRODUCTOS_CONFIGURADOS"
-  labels_column: "ARCHIVO_PUNTOS"
+  labels_column: "ARCHIVO_ETIQUETAS"
   labels_directory: "./utils/labels"
   # labels_folder_id: "ID de carpeta de Drive si AppSheet usa otra carpeta base"
   domains_sheet: "DOMINIOS"

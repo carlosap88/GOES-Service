@@ -108,7 +108,7 @@ def _build_request_service(
         products_sheet=str(
             sheets.get("products_sheet", "CATALOGO_PRODUCTOS")
         ).strip(),
-        labels_column=str(sheets.get("labels_column", "ARCHIVO_PUNTOS")).strip(),
+        labels_column=str(sheets.get("labels_column", "ARCHIVO_ETIQUETAS")).strip(),
         labels_directory=settings.resolve_path(sheets.get("labels_directory", "utils/labels")),
         labels_folder_id=str(sheets.get("labels_folder_id") or "").strip() or None,
     )
