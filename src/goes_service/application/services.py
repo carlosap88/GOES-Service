@@ -48,7 +48,9 @@ class DiscoveryService:
         self.repo = repo
         self.markers = markers
 
-    def execute(self, *, persist: bool = True, channels=None) -> list[Scan]:
+    def execute(
+        self, *, persist: bool = True, channels: tuple[int, ...] | None = None,
+    ) -> list[Scan]:
         scans = list(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
         if persist:
             for scan in scans:
@@ -246,8 +248,12 @@ class ProcessingService:
             raise ValueError(f"No hay productos activos para el dominio {domain!r}.")
         return executions
 
-    def required_download_channels(self, executions, configured_channels) -> tuple[int, ...]:
-        channels = set()
+    def required_download_channels(
+        self,
+        executions: list[dict[str, Any]],
+        configured_channels: tuple[int, ...],
+    ) -> tuple[int, ...]:
+        channels: set[int] = set()
         for item in executions:
             plugin = item["plugin_name"]
             config = self.products[item["product_name"]] | item["overrides"]
@@ -280,7 +286,9 @@ class ProcessingService:
             log.warning("Escaneo interrumpido recuperado: %s", scan_id)
         return scan_ids
 
-    def freshness(self, executions=None) -> dict:
+    def freshness(
+        self, executions: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         if executions is None:
             executions = self._executions()
         return image_freshness(
@@ -288,7 +296,9 @@ class ProcessingService:
             self.run_repo, self.publisher, self.max_image_age_minutes,
         )
 
-    def restore_publication(self, executions=None) -> tuple[int, int]:
+    def restore_publication(
+        self, executions: list[dict[str, Any]] | None = None,
+    ) -> tuple[int, int]:
         """Republish recent successful outputs without recalculating products."""
         if self.publisher is None:
             return 0, 0
@@ -344,7 +354,9 @@ class ProcessingService:
             log.exception("Falló la sincronización con Dropbox. El PNG local se conserva.")
 
     @staticmethod
-    def _animation_frames(executions) -> dict[tuple[str, str], int]:
+    def _animation_frames(
+        executions: list[dict[str, Any]],
+    ) -> dict[tuple[str, str], int]:
         return {
             (str(item["request"]["domain"]["id"]).strip().upper(),
              str(item["overrides"].get("product_id", item["external_id"])).upper()
@@ -353,14 +365,14 @@ class ProcessingService:
             for item in executions if item["plugin_name"] != "manifest"
         }
 
-    def reconcile_dropbox(self, executions) -> None:
+    def reconcile_dropbox(self, executions: list[dict[str, Any]]) -> None:
         if self.media_factory is None or not self.cleanup_snapshot_valid:
             return
         try:
             media = self.media_factory()
             if not media.prune_inactive or media.publisher is None:
                 return
-            active = {}
+            active: dict[tuple[str, str], bool] = {}
             for item in executions:
                 plugin = item["plugin_name"]
                 if plugin == "manifest":
@@ -437,7 +449,7 @@ class ProcessingService:
         domain: str | None = None,
         publish: bool = True,
         newest_first: bool = False,
-        executions=None,
+        executions: list[dict[str, Any]] | None = None,
     ) -> list[ProductResult]:
         if dry_run:
             return []
