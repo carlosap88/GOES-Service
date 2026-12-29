@@ -1,4 +1,4 @@
-# GOES Service v2.1.1
+# GOES_Service_2.1.1
 
 Servicio de la DIRMA para descargar datos NOAA GOES-19, detectar escaneos ABI completos y procesar productos satelitales. Consulte [el catálogo de productos](src/goes_service/products/PRODUCT_CATALOG.md) y [el plan de desarrollo](ROADMAP.md).
 
