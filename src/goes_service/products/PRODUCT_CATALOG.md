@@ -2,7 +2,7 @@
 
 ## Estado del inventario en la línea 2.1.0
 
-El registro nativo de `ProductRegistry` expone los siguientes productos ejecutables:
+El registro nativo de `ProductRegistry` expone los siguientes productos ejecutables. La configuración de colores, etiquetas INI y compresión de publicación se describe en la [guía de presentación](../../../docs/PRODUCT_PRESENTATION.md):
 
 | Familia | Identificadores registrados |
 | --- | --- |
