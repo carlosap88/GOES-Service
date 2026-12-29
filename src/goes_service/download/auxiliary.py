@@ -161,7 +161,7 @@ def clean_level2(config: DownloadConfig, reference: datetime, logger: logging.Lo
                 observed is None
                 or observed >= cutoff
                 or not belongs_to_satellite(path.name, "G19")
-                or not path.name.startswith(f"OR_{product}-")
+                or not path.name.startswith(f"OR_{product}_")
             ):
                 continue
             try:
