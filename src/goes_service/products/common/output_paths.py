@@ -79,7 +79,7 @@ def is_latest_image(path: Path) -> bool:
 
 
 def latest_images_by_series(root: Path) -> list[Path]:
-    aliases = {}
+    aliases: dict[Path, tuple[int, Path]] = {}
     for path in sorted(root.glob("*/*/*/*latest.png")):
         if not path.is_file():
             continue
