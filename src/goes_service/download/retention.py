@@ -45,11 +45,16 @@ class NetcdfRetentionCleaner:
             ordered_scan_ids = sorted(grouped, reverse=True)
             protected = set(ordered_scan_ids[: self.config.netcdf_retention_scans])
 
-            def eligible(scan_id: str) -> bool:
-                if not self._is_processed(satellite.code, scan_id):
+            def eligible(
+                scan_id: str,
+                *,
+                satellite_code: str = satellite.code,
+                protected_scan_ids: set[str] = protected,
+            ) -> bool:
+                if not self._is_processed(satellite_code, scan_id):
                     return False
                 if cutoff is None:
-                    return scan_id not in protected
+                    return scan_id not in protected_scan_ids
                 observed = scan_id_to_datetime(scan_id)
                 return observed is not None and observed < cutoff
 
@@ -74,8 +79,8 @@ class NetcdfRetentionCleaner:
                 netcdf = Path(str(sidecar)[:-len(".aux.xml")])
                 if netcdf.exists():
                     continue
-                scan_id = extract_scan_id(sidecar.name)
-                if scan_id is None or not eligible(scan_id):
+                orphan_scan_id = extract_scan_id(sidecar.name)
+                if orphan_scan_id is None or not eligible(orphan_scan_id):
                     continue
                 plan["aux"].append(sidecar)
 

@@ -42,14 +42,15 @@ def _publish_series(items, cache: Path, publisher: DropboxPublisher | None, anim
             report["errors"] += 1
         return report
 
-    for image, relative, _ in items if publisher is not None else ():
-        try:
-            changed = publisher.publish(image, relative)
-        except Exception:
-            report["errors"] += 1
-            log.exception("Falló la publicación de la imagen %s.", relative)
-        else:
-            report["images" if changed else "unchanged"] += 1
+    if publisher is not None:
+        for image, relative, _ in items:
+            try:
+                changed = publisher.publish(image, relative)
+            except Exception:
+                report["errors"] += 1
+                log.exception("Falló la publicación de la imagen %s.", relative)
+            else:
+                report["images" if changed else "unchanged"] += 1
 
     for _, relative, history in items:
         try:

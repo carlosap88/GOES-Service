@@ -22,15 +22,21 @@ class Label:
     offset_x: float
     offset_y: float
     font_size: float
-    text_color: tuple[int, ...]
+    text_color: tuple[int, int, int, int]
     marker: str
-    marker_color: tuple[int, ...]
+    marker_color: tuple[int, int, int, int]
     marker_size: float
 
 
-def _color(value: str) -> tuple[int, ...]:
+def _color(value: str) -> tuple[int, int, int, int]:
     """Convierte cualquier color válido de Matplotlib a RGBA de Pillow."""
-    return tuple(round(component * 255) for component in to_rgba(value))
+    red, green, blue, alpha = to_rgba(value)
+    return (
+        round(red * 255),
+        round(green * 255),
+        round(blue * 255),
+        round(alpha * 255),
+    )
 
 
 _SUPPORTED_MARKERS = {"o", ".", "s", "^", "v", "+", "x", "D", "*", "P", "X"}
@@ -46,7 +52,12 @@ def read_labels(path: Path) -> list[Label]:
     for section in data.sections():
         row = data[section]
         try:
-            lon, lat = row.getfloat("lon"), row.getfloat("lat")
+            lon_value = row.getfloat("lon")
+            lat_value = row.getfloat("lat")
+            if lon_value is None or lat_value is None:
+                raise ValueError("lon y lat son obligatorios")
+            lon = float(lon_value)
+            lat = float(lat_value)
             text = row.get("label", "").strip()
             offset_x = row.getfloat("x_offset", fallback=0.05)
             offset_y = row.getfloat("y_offset", fallback=0.05)

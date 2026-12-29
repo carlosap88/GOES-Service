@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 """
 Repositorio de configuración basado en Google Sheets.
@@ -20,7 +19,6 @@ import gspread
 from google.oauth2.service_account import Credentials
 
 from .drive_labels import DriveLabels
-
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +49,10 @@ class GoogleSheetsConfig:
     def __post_init__(self) -> None:
         if not self.spreadsheet_id.strip():
             raise ValueError("spreadsheet_id no puede estar vacío")
+        if self.requests_sheet != "PRODUCTOS_CONFIGURADOS":
+            raise ValueError(
+                "La fuente de solicitudes debe ser PRODUCTOS_CONFIGURADOS."
+            )
 
         credentials = Path(self.credentials_file).expanduser().resolve()
 
@@ -116,7 +118,7 @@ class GoogleSheetsRepository:
         self.snapshot_valid = False
         self.configuration_valid = False
         self._invalid_configuration = False
-        requests = self._configured_products()
+        requests = self.get_requests()
         domains = self._read_records(self._config.domains_sheet)
         products = self._read_records(self._config.products_sheet)
 
@@ -159,40 +161,80 @@ class GoogleSheetsRepository:
             if not self._as_bool(request.get("ESTADO")):
                 continue
 
+            request_source = self._text(request.get("FUENTE")).upper()
+            if request_source and request_source != "GOES":
+                continue
+
             domain_id = self._text(request.get("DOMINIO_ID"))
             product_id = self._text(request.get("PRODUCTO_ID"))
+            product = products_by_id.get(product_id)
+
+            effective_source = request_source or self._text(
+                product.get("FUENTE") if product is not None else ""
+            ).upper()
+            if not effective_source:
+                self._invalid_configuration = True
+                log.warning(
+                    "Solicitud activa %r sin FUENTE ni producto clasificable.",
+                    self._text(request.get("CONFIGURACION_ID")),
+                )
+                continue
+            if effective_source != "GOES":
+                continue
 
             domain = domains_by_id.get(domain_id)
             if domain is None and domain_id:
                 matches = [
-                    row for row in domains_by_id.values()
-                    if self._text(row.get("NOMBRE")).casefold() == domain_id.casefold()
+                    row
+                    for row in domains_by_id.values()
+                    if self._text(row.get("NOMBRE")).casefold()
+                    == domain_id.casefold()
                 ]
                 if len(matches) == 1:
                     domain = matches[0]
-            product = products_by_id.get(product_id)
 
             if domain is None or product is None:
                 self._invalid_configuration = True
-                log.warning("Configuración omitida: dominio %r o producto %r sin referencia válida.",
-                            domain_id, product_id)
+                log.warning(
+                    "Configuración GOES omitida: dominio %r o producto %r "
+                    "sin referencia válida.",
+                    domain_id,
+                    product_id,
+                )
                 continue
 
             if not self._as_bool(domain.get("ESTADO")):
+                self._invalid_configuration = True
+                log.warning(
+                    "La solicitud GOES referencia el dominio inactivo %r.",
+                    domain_id,
+                )
                 continue
 
             if not self._as_bool(product.get("ACTIVO", product.get("ESTADO"))):
+                self._invalid_configuration = True
+                log.warning(
+                    "La solicitud GOES referencia el producto inactivo %r.",
+                    product_id,
+                )
                 continue
 
             name = self._text(domain.get("NOMBRE")).upper()
             if (
                 re.fullmatch(r"[A-Z][A-Z0-9_-]*", name)
                 and domain_names[name] == 1
-                and (name not in domain_keys or name == self._text(domain.get("DOMINIO_ID")).upper())
+                and (
+                    name not in domain_keys
+                    or name == self._text(domain.get("DOMINIO_ID")).upper()
+                )
             ):
                 domain = dict(domain, DOMINIO_ID=name)
 
-            normalized_id = self._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID"))
+            normalized_id = self._text(
+                request.get("DETALLE_ID")
+                or request.get("CONFIGURACION_ID")
+                or request.get("SOLICITUD_ID")
+            )
             try:
                 normalized = self._build_request(
                     request=request, domain=domain, product=product,
@@ -210,48 +252,12 @@ class GoogleSheetsRepository:
                 continue
             active_requests.append(normalized)
 
-        self.snapshot_valid = not self._invalid_configuration
+        # Fail closed: an active request with an unresolved domain/product or
+        # invalid parameters invalidates the whole operational snapshot. The
+        # orchestrator checks configuration_valid before any NOAA operation.
         self.configuration_valid = not self._invalid_configuration
+        self.snapshot_valid = self.configuration_valid
         return active_requests
-
-    def _configured_products(self) -> list[dict[str, Any]]:
-        configurations = self.get_requests()
-        try:
-            details = self._read_records("DETALLE_PRODUCTOS")
-        except GoogleSheetsRepositoryError as exc:
-            if not isinstance(exc.__cause__, gspread.WorksheetNotFound):
-                raise
-            return configurations
-
-        parents = {
-            self._text(row.get("CONFIGURACION_ID")): row
-            for row in configurations if self._text(row.get("CONFIGURACION_ID"))
-        }
-        with_details = set()
-        products = []
-        for detail in details:
-            detail_id = self._text(detail.get("DETALLE_ID"))
-            parent_id = self._text(detail.get("CONFIGURACION_ID"))
-            parent = parents.get(parent_id)
-            if not detail_id or parent is None:
-                self._invalid_configuration = True
-                log.warning("Detalle de producto %r omitido: ID o configuración %r inválidos.", detail_id, parent_id)
-                continue
-            with_details.add(parent_id)
-            if not self._as_bool(parent.get("ESTADO")):
-                continue
-            products.append(dict(
-                detail,
-                DOMINIO_ID=parent.get("DOMINIO_ID"),
-                FECHA_CONFIGURACION=parent.get("FECHA_CONFIGURACION"),
-            ))
-
-        products.extend(
-            row for row in configurations
-            if self._text(row.get("CONFIGURACION_ID")) not in with_details
-            and self._text(row.get("PRODUCTO_ID"))
-        )
-        return products
 
     def get_domains(self) -> list[dict[str, Any]]:
         """Devuelve los dominios registrados."""
@@ -264,25 +270,9 @@ class GoogleSheetsRepository:
         return self._read_records(self._config.products_sheet)
 
     def get_requests(self) -> list[dict[str, Any]]:
-        """Devuelve todas las solicitudes."""
+        """Lee las solicitudes exclusivamente desde PRODUCTOS_CONFIGURADOS."""
 
-        name = self._config.requests_sheet
-        alternatives = {
-            "SOLICITUDES": "PRODUCTOS_CONFIGURADOS",
-            "PRODUCTOS_CONFIGURADOS": "SOLICITUDES",
-        }
-        try:
-            return self._read_records(name)
-        except GoogleSheetsRepositoryError as exc:
-            if name not in alternatives or not isinstance(exc.__cause__, gspread.WorksheetNotFound):
-                raise
-            alternative = alternatives[name]
-            log.warning(
-                "La pestaña configurada %r no existe; se intentará usar %r.",
-                name,
-                alternative,
-            )
-            return self._read_records(alternative)
+        return self._read_records(self._config.requests_sheet)
 
     def _read_records(self, worksheet_name: str) -> list[dict[str, Any]]:
         """Lee una hoja y devuelve sus filas como diccionarios."""
@@ -293,12 +283,12 @@ class GoogleSheetsRepository:
             worksheet = spreadsheet.worksheet(worksheet_name)
             rows = worksheet.get_all_records()
             required = {
-                self._config.requests_sheet: {"DOMINIO_ID", "ESTADO"},
-                "SOLICITUDES": {"DOMINIO_ID", "ESTADO"},
-                "PRODUCTOS_CONFIGURADOS": {"DOMINIO_ID", "ESTADO"},
+                self._config.requests_sheet: {
+                    "DOMINIO_ID", "PRODUCTO_ID", "FUENTE", "ESTADO",
+                    "PRIORIDAD", "CICLO", "DIAS", "HORA_INI", "INTERVALO",
+                },
                 self._config.domains_sheet: {"DOMINIO_ID", "NOMBRE", "ESTADO"},
                 self._config.products_sheet: {"PRODUCTO_ID"},
-                "DETALLE_PRODUCTOS": {"DETALLE_ID", "CONFIGURACION_ID", "PRODUCTO_ID", "ESTADO"},
             }.get(worksheet_name, set())
             if required:
                 headers = set(rows[0]) if rows else set(worksheet.row_values(1))
@@ -357,17 +347,28 @@ class GoogleSheetsRepository:
 
         animation = cls._text(request.get("GENERAR_ANIMACION"))
         raw_count = cls._text(request.get("CANTIDAD_IMAGENES"))
-        frame_count = int(raw_count) if raw_count.isascii() and raw_count.isdecimal() and len(raw_count) <= 2 else 10
+        frame_count = (
+            int(raw_count)
+            if raw_count.isascii() and raw_count.isdecimal() and len(raw_count) <= 2
+            else 10
+        )
         if not 1 <= frame_count <= 60:
             frame_count = 10
 
         return {
             "animation_frames": frame_count if not animation or cls._as_bool(animation) else 0,
-            "request_id": cls._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID")),
+            "request_id": cls._text(
+                request.get("DETALLE_ID")
+                or request.get("CONFIGURACION_ID")
+                or request.get("SOLICITUD_ID")
+            ),
             "status": cls._text(request.get("ESTADO")).upper(),
             "priority": cls._text(request.get("PRIORIDAD")).upper(),
             "user": cls._text(request.get("USUARIO")),
-            "requested_at": cls._text(request.get("FECHA_CONFIGURACION")) or cls._text(request.get("FECHA_SOLICITUD")),
+            "requested_at": (
+                cls._text(request.get("FECHA_CONFIGURACION"))
+                or cls._text(request.get("FECHA_SOLICITUD"))
+            ),
             "observations": cls._text(request.get("OBSERVACIONES")),
             "labels_attachment": (
                 cls._text(request.get(labels_column))
@@ -375,7 +376,10 @@ class GoogleSheetsRepository:
                 or cls._text(request.get("ARCHIVO_PUNTOS"))
             ),
 
-            "source": cls._text(product.get("FUENTE")).upper(),
+            "source": (
+                cls._text(request.get("FUENTE"))
+                or cls._text(product.get("FUENTE"))
+            ).upper(),
 
             "domain": cls._build_domain(domain),
 
@@ -389,11 +393,12 @@ class GoogleSheetsRepository:
 
             "forecast": {
                 "cycle": cls._text(request.get("CICLO")),
+                "days": cls._text(request.get("DIAS")),
                 "hour_start": cls._optional_int(
-                    request.get("FH_INICIO")
+                    request.get("HORA_INI", request.get("FH_INICIO"))
                 ),
                 "hour_end": cls._optional_int(
-                    request.get("FH_FIN")
+                    request.get("HORA_FIN", request.get("FH_FIN"))
                 ),
                 "interval": cls._optional_int(
                     request.get("INTERVALO")
@@ -404,7 +409,7 @@ class GoogleSheetsRepository:
     @classmethod
     def _build_domain(cls, row: dict[str, Any]) -> dict[str, Any]:
         projection = cls._text(row.get("PROYECCION"))
-        domain = {
+        domain: dict[str, Any] = {
             "id": cls._text(row.get("DOMINIO_ID")),
             "name": cls._text(row.get("NOMBRE")),
             "projection": projection,

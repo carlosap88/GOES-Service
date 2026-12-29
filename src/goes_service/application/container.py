@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from goes_service.adapters.publishers.filesystem import FilesystemPublisher
+from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.adapters.providers.noop import NoopProvider
 from goes_service.application.download_factory import build_native_download_provider
 from goes_service.application.services import DiscoveryService, ProcessingService
@@ -29,7 +30,7 @@ class Container:
     discovery_service: DiscoveryService
     processing_service: ProcessingService
     request_service: RequestService
-    provider: object
+    provider: NativeDownloadProvider | NoopProvider
 
 
 class _SettingsRequestRepository:
@@ -62,7 +63,9 @@ class _SettingsRequestRepository:
         ]
 
 
-def _build_provider(settings: Settings, provider_config: dict):
+def _build_provider(
+    settings: Settings, provider_config: dict[str, Any],
+) -> NativeDownloadProvider | NoopProvider:
     provider_type = str(provider_config.get("type", "noop")).strip().lower()
 
     if provider_type == "noop":
@@ -82,6 +85,7 @@ def _build_request_service(
 ) -> RequestService:
     sheets = settings.section("google_sheets")
 
+    repository: Any
     if not bool(sheets.get("enabled", False)):
         repository = _SettingsRequestRepository(
             settings.section("products")

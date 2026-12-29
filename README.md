@@ -1,10 +1,10 @@
-# GOES Service v2.1.1
+# GOES_Service_2.1.1
 
 Servicio de la DIRMA para descargar datos NOAA GOES-19, detectar escaneos ABI completos y procesar productos satelitales. Consulte [el catálogo de productos](src/goes_service/products/PRODUCT_CATALOG.md) y [el plan de desarrollo](ROADMAP.md).
 
 ## Instalación local
 
-Use Python de 64 bits y Git. La matriz de instalación cubre Python 3.11 y 3.12. Ejecute los comandos desde la raíz del repositorio. Los instaladores crean `.venv` y preparan las dependencias NOAA, científicas y de pruebas.
+Use Python de 64 bits y Git. La matriz de instalación cubre Python 3.11 y 3.12 en Linux y Windows, y añade Python 3.14 en Ubuntu. Ejecute los comandos desde la raíz del repositorio. Los instaladores crean `.venv` y preparan las dependencias NOAA, científicas y de pruebas.
 
 ### Linux
 
@@ -53,4 +53,4 @@ El catálogo registra 38 identificadores de productos ejecutables: 16 canales AB
 
 Los puntos geográficos se configuran por INI con colores, marcadores y desplazamientos independientes. La copia de Dropbox puede publicarse en WebP con calidad configurable, sin alterar los PNG locales. Consulte la [guía de productos, etiquetas y compresión](docs/PRODUCT_PRESENTATION.md).
 
-La retención operativa conserva imágenes y NetCDF ABI procesados durante 12 horas, respeta los escaneos sin marcador DONE y preserva los alias `*_latest`. Consulte la [política de retención](docs/storage-retention.md).
+La retención operativa conserva imágenes y NetCDF ABI procesados durante 12 horas, aplica la misma antigüedad configurada a los insumos Level 2, respeta los escaneos ABI sin marcador DONE y preserva los alias `*_latest`. Consulte la [política de retención](docs/storage-retention.md).

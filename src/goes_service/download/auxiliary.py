@@ -29,6 +29,22 @@ LEVEL2_PRODUCTS = (
 )
 
 
+def _safe_child(path: Path, root: Path) -> bool:
+    """Reject symlinks in every path component and any escape from root."""
+    try:
+        relative = path.relative_to(root)
+        current = root
+        if root.is_symlink():
+            return False
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                return False
+        return path.resolve().is_relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _observed_at(name: str) -> datetime | None:
     scan_id = extract_scan_id(name)
     return scan_id_to_datetime(scan_id) if scan_id else None
@@ -72,9 +88,17 @@ def _sync_stream(
             key, size = item["Key"], item["Size"]
             name = PurePosixPath(key).name
             observed = _observed_at(name)
-            if (not key.startswith(prefix) or key != prefix + name or size <= 0
-                    or observed is None or not start <= observed <= end
-                    or not belongs_to_satellite(name, satellite.code)):
+            key_parts = PurePosixPath(key).parts
+            if (
+                not key.startswith(prefix)
+                or key != prefix + name
+                or len(key_parts) != 5
+                or any(part in {".", ".."} for part in key_parts)
+                or size <= 0
+                or observed is None
+                or not start <= observed <= end
+                or not belongs_to_satellite(name, satellite.code)
+            ):
                 continue
             observation = name.partition("_c")[0]
             candidate = (key, size)
@@ -85,21 +109,22 @@ def _sync_stream(
     for key, size in sorted(candidates.values()):
         try:
             target = root.joinpath(*PurePosixPath(key).parts[1:])
+            if not _safe_child(target, root):
+                raise OSError(f"Ruta de destino NOAA L2 no segura: {target}")
             downloaded += _download(s3, satellite, key, size, target)
         except Exception:
             logger.exception("No se pudo descargar s3://%s/%s", satellite.bucket, key)
             failed = True
-    logger.log(
-        logging.INFO if candidates else logging.WARNING,
+    logger.info(
         "NOAA L2 | %s | %s | disponibles=%d | nuevos=%d",
         satellite.code, product, len(candidates), downloaded,
     )
-    return bool(candidates) and not failed
+    return not failed
 
 
 def sync_level2(
     s3: NoaaS3Client, config: DownloadConfig, reference: datetime,
-    logger: logging.Logger, *, historical: bool = False,
+    logger: logging.Logger,
 ) -> int:
     """Fill each stream's rolling window without emitting ABI READY markers."""
     start = reference - timedelta(hours=2)
@@ -119,27 +144,45 @@ def sync_level2(
     return int(failed)
 
 
-def clean_level2(config: DownloadConfig, reference: datetime, logger: logging.Logger) -> int:
-    """Expire managed Level 2 inputs even when background acquisition is disabled."""
-    if not config.netcdf_retention_enabled:
-        return 0
-    cutoff = reference - timedelta(hours=min(config.netcdf_max_age_hours or 24, 24))
+def plan_level2(config: DownloadConfig, reference: datetime, logger: logging.Logger) -> list[Path]:
+    """Build a safe deletion plan for expired managed Level 2 inputs."""
+    age_hours = config.netcdf_max_age_hours
+    if not config.netcdf_retention_enabled or age_hours is None:
+        return []
+
+    cutoff = reference - timedelta(hours=min(age_hours, 24))
     base = config.input_dir.resolve() / "G19"
-    deleted = 0
+    candidates: list[Path] = []
     for product in LEVEL2_PRODUCTS:
         root = base / product
-        if root.resolve() != root:
+        if root.resolve() != root or root.is_symlink() or not root.is_dir():
             continue
         for path in root.glob("*/*/*/*.nc"):
-            observed = _observed_at(path.name)
-            if (observed is None or observed >= cutoff or path.is_symlink()
-                    or not path.resolve().is_relative_to(root)
-                    or not belongs_to_satellite(path.name, "G19")
-                    or not path.name.startswith(f"OR_{product}")):
+            if not path.is_file() or not _safe_child(path, root):
                 continue
-            try:
-                path.unlink(missing_ok=True)
-                deleted += 1
-            except OSError:
-                logger.exception("No se pudo limpiar %s", path)
+            observed = _observed_at(path.name)
+            if (
+                observed is None
+                or observed >= cutoff
+                or not belongs_to_satellite(path.name, "G19")
+                or not path.name.startswith(f"OR_{product}_")
+            ):
+                continue
+            candidates.append(path)
+    return sorted(candidates)
+
+
+def clean_level2(
+    config: DownloadConfig,
+    reference: datetime,
+    logger: logging.Logger,
+) -> int:
+    """Expire managed Level 2 inputs using the configured NetCDF age limit."""
+    deleted = 0
+    for path in plan_level2(config, reference, logger):
+        try:
+            path.unlink()
+            deleted += 1
+        except OSError:
+            logger.exception("No se pudo limpiar %s", path)
     return deleted

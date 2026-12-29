@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
 
 import numpy as np
 from netCDF4 import Dataset
@@ -11,7 +11,7 @@ from netCDF4 import Dataset
 @contextmanager
 def open_dataset(
     path: str | Path,
-    mode: str = "r",
+    mode: Literal["r", "w", "a", "r+"] = "r",
 ) -> Iterator[Dataset]:
     """
     Abre un archivo NetCDF y garantiza su cierre.

@@ -131,7 +131,7 @@ class TrueColorProduct(BaseProduct):
     name = "truecolor"
     product_id = "GOES_TRUECOLOR"
     title = "RGB TRUE COLOR"
-    required_channels = (1, 2, 3)
+    required_channels: tuple[int, ...] = (1, 2, 3)
     reference_channel = 2
 
     def __init__(

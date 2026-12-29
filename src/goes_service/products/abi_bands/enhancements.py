@@ -91,9 +91,9 @@ def _load_cpt(path: str) -> tuple[np.ndarray, np.ndarray]:
 
         try:
             z1 = float(parts[0])
-            rgb1 = tuple(float(value) for value in parts[1:4])
+            rgb1 = (float(parts[1]), float(parts[2]), float(parts[3]))
             z2 = float(parts[4])
-            rgb2 = tuple(float(value) for value in parts[5:8])
+            rgb2 = (float(parts[5]), float(parts[6]), float(parts[7]))
         except ValueError:
             continue
 
@@ -206,7 +206,8 @@ def enhance_ir_cpt(
         )
 
     temperature_c = temperature_k - np.float32(273.15)
-    palette = CIRA_ABI_PALETTES.get(_configured_channel(settings))
+    channel = _configured_channel(settings)
+    palette = CIRA_ABI_PALETTES.get(channel) if channel is not None else None
     defaults = palette[1] if palette else (-103.0, 84.0)
     minimum_c = float(settings.get("temperature_min_c", defaults[0]))
     maximum_c = float(settings.get("temperature_max_c", defaults[1]))

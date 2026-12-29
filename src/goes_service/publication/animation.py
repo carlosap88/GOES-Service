@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -26,7 +26,7 @@ class Animator:
         self.max_dimension = max_dimension
 
     def _frames(self, source: Path | tuple[Path, ...], series: str | None = None, *, max_frames: int | None = None) -> list[Path]:
-        observed = {}
+        observed: dict[datetime, tuple[tuple[bool, str], Path]] = {}
         directories = (source,) if isinstance(source, Path) else source
         paths = (path for folder in directories for path in folder.glob("*.png"))
         for path in paths:
@@ -68,7 +68,10 @@ class Animator:
 
         with Image.open(frames[-1]) as latest:
             ratio = min(1.0, self.max_dimension / max(latest.size))
-            size = tuple(max(2, int(length * ratio) // 2 * 2) for length in latest.size)
+            size: tuple[int, int] = (
+                max(2, int(latest.width * ratio) // 2 * 2),
+                max(2, int(latest.height * ratio) // 2 * 2),
+            )
 
         destination.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix="frames-", dir=destination) as temporary:

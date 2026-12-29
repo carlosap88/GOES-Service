@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.core.time import utcnow
+from goes_service.domain.models import ProductResult, Scan
 
 from .container import Container
 
@@ -18,7 +19,7 @@ class Orchestrator:
     def run(
         self, *, dry_run: bool = False, skip_download: bool = False,
         at: datetime | None = None, domain: str | None = None,
-    ):
+    ) -> tuple[list[Scan], list[ProductResult]]:
         native_provider = isinstance(self.c.provider, NativeDownloadProvider)
         live_cycle = at is None and not skip_download and native_provider
         processing = self.c.processing_service
@@ -30,31 +31,38 @@ class Orchestrator:
             if synchronize_dropbox:
                 processing.reconcile_dropbox(executions)
             log.info("No hay solicitudes GOES activas. Descarga NOAA omitida.")
-            if live_cycle and not dry_run:
+            if live_cycle and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
                 self.c.provider.clean_netcdf()
             return [], []
-        options = {}
-        if native_provider:
-            options["channels"] = processing.required_download_channels(
+        channels: tuple[int, ...] | None = None
+        if isinstance(self.c.provider, NativeDownloadProvider):
+            channels = processing.required_download_channels(
                 executions, self.c.provider.config.channels,
             )
         if not skip_download:
             try:
-                if live_cycle:
-                    self.c.provider.fetch(dry_run=dry_run, latest_only=True, **options)
-                elif at is None:
-                    self.c.provider.fetch(dry_run=dry_run, **options)
+                if isinstance(self.c.provider, NativeDownloadProvider):
+                    if live_cycle:
+                        self.c.provider.fetch(dry_run=dry_run, latest_only=True, channels=channels)
+                    elif at is None:
+                        self.c.provider.fetch(dry_run=dry_run, channels=channels)
+                    else:
+                        self.c.provider.fetch(dry_run=dry_run, at=at, channels=channels)
                 else:
-                    self.c.provider.fetch(dry_run=dry_run, at=at, **options)
+                    self.c.provider.fetch(dry_run=dry_run)
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
-        scans = self.c.discovery_service.execute(persist=not dry_run, **options)
-        if at is None and not dry_run and native_provider:
-            latest = max(
-                (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
-                 for scan in scans if scan.observed_at is not None),
-                default=None,
-            )
+        scans = self.c.discovery_service.execute(persist=not dry_run, channels=channels)
+        if at is None and not dry_run and isinstance(self.c.provider, NativeDownloadProvider):
+            observed_times: list[datetime] = []
+            for scan in scans:
+                observed_at = scan.observed_at
+                if observed_at is None:
+                    continue
+                observed_times.append(
+                    observed_at.replace(tzinfo=observed_at.tzinfo or timezone.utc)
+                )
+            latest = max(observed_times, default=None)
             if latest is None:
                 log.error("GOES | no se descubrieron escaneos locales completos con hora de observación.")
             else:
@@ -63,22 +71,33 @@ class Orchestrator:
                 log.log(level, "GOES | última observación local completa=%s | edad=%.0f min",
                         latest.isoformat(), age)
         if at is not None:
-            eligible = [
-                scan for scan in scans
-                if scan.observed_at is not None and abs(scan.observed_at - at) <= timedelta(minutes=10)
-            ]
-            selected = min(eligible, key=lambda scan: (abs(scan.observed_at - at), scan.observed_at), default=None)
+            eligible: list[tuple[timedelta, Scan]] = []
+            for scan in scans:
+                observed_at = scan.observed_at
+                if observed_at is None:
+                    continue
+                difference = abs(observed_at - at)
+                if difference <= timedelta(minutes=10):
+                    eligible.append((difference, scan))
+            selected_entry = min(eligible, key=lambda item: item[0], default=None)
+            selected = selected_entry[1] if selected_entry is not None else None
             scans = [selected] if selected is not None else []
-            if selected is not None:
-                log.info("Observación solicitada: %s | seleccionada: %s", at.isoformat(), selected.observed_at.isoformat())
+            if selected is not None and selected.observed_at is not None:
+                log.info(
+                    "Observación solicitada: %s | seleccionada: %s",
+                    at.isoformat(),
+                    selected.observed_at.isoformat(),
+                )
         if dry_run:
             results = self.c.processing_service.preview(scans, domain=domain, executions=executions)
         else:
             results = self.c.processing_service.execute(
                 available_scan_ids=[scan.scan_id for scan in scans],
-                domain=domain, publish=at is None, newest_first=at is None,
+                domain=domain,
+                publish=at is None,
+                newest_first=at is None,
                 limit=1 if live_cycle else 100,
-                **({"executions": executions} if executions is not None else {}),
+                executions=executions,
             )
         if synchronize_dropbox:
             processing.reconcile_dropbox(executions)

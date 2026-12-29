@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 import matplotlib
 import yaml
@@ -11,11 +11,13 @@ matplotlib.use("Agg")
 
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+from cartopy.mpl.geoaxes import GeoAxes
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 import numpy as np
 from cartopy.io.shapereader import Reader
 from matplotlib.cm import ScalarMappable
-from matplotlib.colors import FuncNorm, LinearSegmentedColormap, ListedColormap, Normalize
+from matplotlib.colors import Colormap, FuncNorm, LinearSegmentedColormap, ListedColormap, Normalize
 from PIL import Image
 
 from .branding import LogoBox
@@ -233,8 +235,14 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
         if parts[0] in {"B", "F", "N"} or len(parts) < 8:
             continue
         try:
-            samples[float(parts[0])] = tuple(float(value) for value in parts[1:4])
-            samples[float(parts[4])] = tuple(float(value) for value in parts[5:8])
+            first_color: tuple[float, float, float] = (
+                float(parts[1]), float(parts[2]), float(parts[3])
+            )
+            second_color: tuple[float, float, float] = (
+                float(parts[5]), float(parts[6]), float(parts[7])
+            )
+            samples[float(parts[0])] = first_color
+            samples[float(parts[4])] = second_color
         except ValueError:
             continue
     if len(samples) < 2:
@@ -248,7 +256,7 @@ def _cpt_colormap(path: Path) -> LinearSegmentedColormap:
     normalized = (positions - positions[0]) / (positions[-1] - positions[0])
     return LinearSegmentedColormap.from_list(
         path.stem,
-        list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist())),
+        list(zip(normalized.tolist(), np.clip(colors, 0.0, 1.0).tolist(), strict=True)),
         N=2048 if path.name.startswith("CIRA_") or path.name == IR_REFERENCE_CPT.name else 256,
     )
 
@@ -292,11 +300,11 @@ def _colorbar_spec(
         unit = str(colorbar_config.get("unit", config.get("colorbar_unit", "K"))).strip() or "K"
         return value_min, value_max, ticks, unit, True
 
-    _, (value_min, value_max), unit, ticks = CIRA_ABI_PALETTES[channel]
+    _, (value_min, value_max), unit, palette_ticks = CIRA_ABI_PALETTES[channel]
     if channel > 6:
         value_min = float(config.get("temperature_min_c", value_min))
         value_max = float(config.get("temperature_max_c", value_max))
-    return value_min, value_max, np.asarray(ticks), unit.strip(), channel > 6
+    return value_min, value_max, np.asarray(palette_ticks), unit.strip(), channel > 6
 
 
 def apply_raster_colorbar(
@@ -314,7 +322,10 @@ def apply_raster_colorbar(
         return image
 
     try:
-        channel = int(config.get("channel"))
+        channel_value = config.get("channel")
+        if channel_value is None:
+            return image
+        channel = int(channel_value)
     except (TypeError, ValueError):
         return image
     if not 1 <= channel <= 16:
@@ -346,7 +357,7 @@ def apply_raster_colorbar(
 
     alt_legend = _product_id(config) in _BAND09_ALT_IDS
     norm = Normalize(vmin=value_min, vmax=value_max, clip=True)
-    cmap = _cpt_colormap(cpt_path)
+    cmap: Colormap = _cpt_colormap(cpt_path)
     label_color = "white"
     if alt_legend:
         label_color = "black"
@@ -404,17 +415,18 @@ def apply_raster_colorbar(
             color=label_color,
             fontsize=label_size * 0.75,
         )
-        for tick, label in zip(colorbar.get_ticks(), colorbar.ax.get_xticklabels()):
+        for tick, label in zip(colorbar.get_ticks(), colorbar.ax.get_xticklabels(), strict=True):
             position = float(norm(tick))
             if reverse_axis:
                 position = 1 - position
             if position < 0.018:
-                label.set_ha("left")
+                label.set_horizontalalignment("left")
             elif position > 0.982:
-                label.set_ha("right")
-        figure.canvas.draw()
+                label.set_horizontalalignment("right")
+        canvas = FigureCanvasAgg(figure)
+        canvas.draw()
         bar = Image.fromarray(
-            np.asarray(figure.canvas.buffer_rgba(), dtype=np.uint8),
+            np.asarray(canvas.buffer_rgba(), dtype=np.uint8),
             mode="RGBA",
         )
     finally:
@@ -453,7 +465,10 @@ def apply_boundaries(
                 frameon=False,
             )
             try:
-                axis = figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree())
+                axis = cast(
+                    GeoAxes,
+                    figure.add_axes((0.0, 0.0, 1.0, 1.0), projection=ccrs.PlateCarree()),
+                )
                 axis.set_extent(geo_extent, crs=ccrs.PlateCarree())
                 axis.set_axis_off()
                 axis.set_aspect("auto")
@@ -479,8 +494,9 @@ def apply_boundaries(
                             LOGGER.warning("No se pudo cargar %s: %s", path, exc)
 
                 if loaded:
-                    figure.canvas.draw()
-                    overlay = Image.fromarray(np.asarray(figure.canvas.buffer_rgba()))
+                    canvas = FigureCanvasAgg(figure)
+                    canvas.draw()
+                    overlay = Image.fromarray(np.asarray(canvas.buffer_rgba()))
                     rendered_image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
             finally:
                 plt.close(figure)

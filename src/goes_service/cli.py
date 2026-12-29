@@ -4,7 +4,10 @@ import argparse
 import json
 import logging
 import time
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
 
 from goes_service import __version__
 from goes_service.adapters.providers.native import NativeDownloadProvider
@@ -15,6 +18,7 @@ from goes_service.core.config import load_settings
 from goes_service.core.errors import ConfigurationError, LockError
 from goes_service.core.locking import ProcessLock
 from goes_service.core.logging import configure_logging
+from goes_service.download.auxiliary import clean_level2, plan_level2
 from goes_service.download.retention import NetcdfRetentionCleaner
 from goes_service.download.utils import extract_scan_id
 from goes_service.monitoring.doctor import run_doctor
@@ -133,8 +137,9 @@ def _run_cleanup(s, args, lock):
                 dry_run=dry_run,
             )
 
-            netcdf_plan = {"netcdf": [], "aux": []}
-            netcdf_deleted = netcdf_scans = 0
+            netcdf_plan: dict[str, list[Path]] = {"netcdf": [], "aux": []}
+            level2_plan: list[Path] = []
+            netcdf_deleted = netcdf_scans = level2_deleted = 0
             provider_type = str(
                 s.section("provider").get("type", "")
             ).strip().lower()
@@ -147,18 +152,38 @@ def _run_cleanup(s, args, lock):
                     native_provider.config,
                     logging.getLogger("goes_service.retention"),
                 )
-                netcdf_plan = cleaner.plan()
-                if dry_run:
-                    netcdf_deleted = (
-                        len(netcdf_plan["netcdf"]) + len(netcdf_plan["aux"])
+                download_lock = native_provider.config.lock_file.resolve()
+                lock_context = (
+                    nullcontext()
+                    if download_lock == lock.resolve()
+                    else ProcessLock(download_lock, timeout=timeout)
+                )
+                # El bloqueo del proveedor impide borrar archivos mientras
+                # una descarga NOAA independiente sigue escribiendo en Input.
+                with lock_context:
+                    netcdf_plan = cleaner.plan()
+                    level2_plan = plan_level2(
+                        native_provider.config,
+                        datetime.now(timezone.utc),
+                        logging.getLogger("goes_service.retention"),
                     )
-                    netcdf_scans = len({
-                        scan_id
-                        for path in (*netcdf_plan["netcdf"], *netcdf_plan["aux"])
-                        if (scan_id := extract_scan_id(path.name)) is not None
-                    })
-                else:
-                    netcdf_deleted, netcdf_scans = cleaner.clean()
+                    if dry_run:
+                        netcdf_deleted = (
+                            len(netcdf_plan["netcdf"]) + len(netcdf_plan["aux"])
+                        )
+                        netcdf_scans = len({
+                            scan_id
+                            for path in (*netcdf_plan["netcdf"], *netcdf_plan["aux"])
+                            if (scan_id := extract_scan_id(path.name)) is not None
+                        })
+                        level2_deleted = len(level2_plan)
+                    else:
+                        netcdf_deleted, netcdf_scans = cleaner.clean()
+                        level2_deleted = clean_level2(
+                            native_provider.config,
+                            datetime.now(timezone.utc),
+                            logging.getLogger("goes_service.retention"),
+                        )
 
             action = "para eliminar" if dry_run else "eliminado(s)"
             console.print(
@@ -166,8 +191,11 @@ def _run_cleanup(s, args, lock):
                 f"{len(images)} archivo(s) {action}"
             )
             console.print(
-                f"[cyan]NetCDF y auxiliares:[/cyan] {netcdf_deleted} "
+                f"[cyan]NetCDF ABI y auxiliares:[/cyan] {netcdf_deleted} "
                 f"archivo(s), {netcdf_scans} escaneo(s) {action}"
+            )
+            console.print(
+                f"[cyan]NetCDF Level 2:[/cyan] {level2_deleted} archivo(s) {action}"
             )
             console.print(
                 f"[cyan]Temporales y logs antiguos:[/cyan] "
@@ -178,6 +206,7 @@ def _run_cleanup(s, args, lock):
             if dry_run:
                 report_paths.extend(netcdf_plan["netcdf"])
                 report_paths.extend(netcdf_plan["aux"])
+                report_paths.extend(level2_plan)
             for path in report_paths:
                 console.print(f"[green]✓[/green] {path}")
             if not report_paths:
@@ -322,7 +351,7 @@ def main(argv=None):
             )
             return print_processing_summary(results, time.monotonic() - started)
         discovery_options = {}
-        processing_options = {}
+        executions: list[dict[str, Any]] | None = None
         if args.command in {"discover", "process"} and isinstance(c.provider, NativeDownloadProvider):
             executions = c.processing_service._executions()
             if not executions:
@@ -331,10 +360,9 @@ def main(argv=None):
             discovery_options["channels"] = c.processing_service.required_download_channels(
                 executions, c.provider.config.channels,
             )
-            processing_options["executions"] = executions
         if args.command == "discover":
             print_banner("discover")
-            discovered = c.discovery_service.execute(persist=True, **discovery_options)
+            discovered = c.discovery_service.execute(persist=not args.dry_run, **discovery_options)
             print_discovery_summary(len(discovered))
             return 0
         if args.command == "process":
@@ -349,7 +377,7 @@ def main(argv=None):
             results = c.processing_service.execute(
                 dry_run=args.dry_run, limit=limit,
                 available_scan_ids=[scan.scan_id for scan in available],
-                **processing_options,
+                executions=executions,
             )
             return print_processing_summary(results, time.monotonic() - started)
         if args.command == "publish":

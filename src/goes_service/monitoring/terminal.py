@@ -10,15 +10,14 @@ from rich.table import Table
 from rich.text import Text
 
 from goes_service import __version__
-from goes_service.products.common.output_paths import is_latest_image
 from goes_service.domain.models import RunStatus
+from goes_service.products.common.output_paths import is_latest_image
 
 console = Console()
 
 
 def print_banner(command: str) -> None:
-    title = Text("GOES SERVICE", style="bold cyan")
-    title.append(f" v{__version__}", style="bold white")
+    title = Text(f"GOES_Service_{__version__}", style="bold cyan")
     subtitle = Text("DIRMA · Dirección de Meteorología Aeronáutica y Espacial", style="white")
     body = Text.assemble(
         title,

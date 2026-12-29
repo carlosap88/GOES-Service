@@ -1,5 +1,5 @@
 [Unit]
-Description=GOES Service v2 processing cycle
+Description=GOES_Service_2.1.1 processing cycle
 After=network-online.target
 Wants=network-online.target
 

@@ -110,13 +110,16 @@ class GeoColorCiraProduct:
             x, y = np.meshgrid(np.arange(size), np.arange(size))
             image = _sample_tiles(base, level, x, y)
             if config.get("_labels_file"):
-                extent = _HEIGHT * _OFFSET
+                projection_extent = _HEIGHT * _OFFSET
                 nav = AbiProjection("G19", -75.0, 6378137.0, 6356752.31414, _HEIGHT,
-                                    -extent, -extent, extent, extent)
+                                    -projection_extent, -projection_extent,
+                                    projection_extent, projection_extent)
                 image = apply_native_labels(image, nav, Path(config["_labels_file"]))
         else:
-            extent = [float(domain[key]) for key in ("left", "bottom", "right", "top")]
-            west, south, east, north = extent
+            geographic_extent = [
+                float(domain[key]) for key in ("left", "bottom", "right", "top")
+            ]
+            west, south, east, north = geographic_extent
             resolution = max(1.0, float(config.get("resolution", 2.0)))
             width = max(2, min(3000, round((east - west) * 111.32 / resolution)))
             height = max(2, min(3000, round((north - south) * 111.32 / resolution)))
@@ -127,7 +130,9 @@ class GeoColorCiraProduct:
             x = (mapped[..., 0] / _HEIGHT + _OFFSET) / step
             y = (_OFFSET - mapped[..., 1] / _HEIGHT) / step
             image = _sample_tiles(base, level, x, y)
-            image = apply_boundaries(image, extent, self.project_root, config, include_colorbar=False)
+            image = apply_boundaries(
+                image, geographic_extent, self.project_root, config, include_colorbar=False
+            )
 
         image = add_product_header(image, scan, "GEOCOLOR (CIRA/NOAA)", "G19")
         output.parent.mkdir(parents=True, exist_ok=True)

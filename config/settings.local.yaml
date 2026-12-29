@@ -1,9 +1,0 @@
-service:
-  environment: production
-
-paths:
-  input: /data/Input/GOES
-  ready: /data/State/GOES/ready
-
-provider:
-  type: legacy_subprocess

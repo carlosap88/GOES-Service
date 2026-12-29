@@ -34,7 +34,7 @@ def add_product_header(
     minimum_size = min(12, max(1, image.width // 4))
     font_size = max(minimum_size, round(image.width * 0.021))
     font = ImageFont.truetype(str(font_path), size=font_size)
-    padding = min(max(1, round(font.size * 0.45)), image.width // 8)
+    padding = int(min(max(1, round(font.size * 0.45)), image.width // 8))
     available_width = image.width - 2 * padding
     if font.getlength(title) > available_width and font.size > minimum_size:
         size = max(minimum_size, int(font.size * available_width / font.getlength(title)))
@@ -43,7 +43,7 @@ def add_product_header(
     lines = textwrap.fill(title, width=columns)
     draw = ImageDraw.Draw(image)
     _, top, _, bottom = draw.multiline_textbbox((0, 0), lines, font=font)
-    header_height = bottom - top + 2 * padding
+    header_height = int(round(bottom - top + 2 * padding))
     result = Image.new("RGB", (image.width, image.height + header_height), "black")
     result.paste(image, (0, header_height))
     ImageDraw.Draw(result).multiline_text((padding, padding - top), lines, font=font, fill="white")

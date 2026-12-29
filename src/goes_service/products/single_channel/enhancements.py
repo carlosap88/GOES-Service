@@ -108,9 +108,9 @@ def _load_cpt(path: str) -> tuple[np.ndarray, np.ndarray]:
 
         try:
             z1 = float(parts[0])
-            rgb1 = tuple(float(value) for value in parts[1:4])
+            rgb1 = (float(parts[1]), float(parts[2]), float(parts[3]))
             z2 = float(parts[4])
-            rgb2 = tuple(float(value) for value in parts[5:8])
+            rgb2 = (float(parts[5]), float(parts[6]), float(parts[7]))
         except ValueError:
             continue
 
