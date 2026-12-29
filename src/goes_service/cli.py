@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import time
+from typing import Any
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -350,7 +351,7 @@ def main(argv=None):
             )
             return print_processing_summary(results, time.monotonic() - started)
         discovery_options = {}
-        executions = None
+        executions: list[dict[str, Any]] | None = None
         if args.command in {"discover", "process"} and isinstance(c.provider, NativeDownloadProvider):
             executions = c.processing_service._executions()
             if not executions:
