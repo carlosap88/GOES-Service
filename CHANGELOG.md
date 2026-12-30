@@ -6,6 +6,8 @@
 - Protección de NoData, escala/offset, DQF y navegación por banda; filtro True Color sin propagación de NaN.
 - Validación de esquemas alternativos de Sheets, estados, referencias e inventarios; limpieza Dropbox deshabilitada por defecto y limitada a archivos gestionados.
 - Pruebas de regresión con NetCDF sintético, Sheets y Dropbox simulados.
+- Interrupción de NOAA (130): finalizar el ciclo y propagar el código a la CLI, sin retención, procesamiento ni publicación posteriores.
+- Restringir la publicación y restauración de latest a observaciones dentro de `monitoring.max_image_age_minutes`; conservar históricos sin republicarlos y normalizar rutas de ambos layouts.
 
 ## 2.1.0 - 2026-07-21
 

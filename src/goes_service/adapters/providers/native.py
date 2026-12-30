@@ -51,7 +51,11 @@ class NativeDownloadProvider:
         )
         exit_code = downloader.run() if at is None else downloader.run(at=at)
 
-        if self.level2_enabled and exit_code != 130:
+        if exit_code == 130:
+            self.logger.warning("Descarga NOAA cancelada; se omiten Level 2 y la retención.")
+            return 130
+
+        if self.level2_enabled:
             level2_code = sync_level2(
                 downloader.s3, self.config, at or datetime.now(timezone.utc),
                 self.logger, historical=at is not None,

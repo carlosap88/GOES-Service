@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from goes_service.core.time import utcnow
 from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
@@ -283,6 +285,32 @@ class ProcessingService:
             self.run_repo, self.publisher, self.max_image_age_minutes,
         )
 
+    def _is_fresh_observation(self, observed_at: datetime | str | None) -> bool:
+        """Solo una observación fechada y vigente puede publicarse como latest."""
+        if observed_at is None:
+            return False
+        try:
+            observed = (
+                datetime.fromisoformat(observed_at) if isinstance(observed_at, str)
+                else observed_at
+            )
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
+            age = (utcnow() - observed).total_seconds() / 60
+        except (AttributeError, TypeError, ValueError):
+            return False
+        return 0 <= age <= self.max_image_age_minutes
+
+    def _current_success(self, name: str):
+        success = self.run_repo.latest_success(name)
+        if success and not self._is_fresh_observation(success["observed_at"]):
+            log.warning(
+                "Publicación vigente omitida | producto=%s | observación=%s | límite=%d min",
+                name, success["observed_at"], self.max_image_age_minutes,
+            )
+            return None
+        return success
+
     def restore_publication(self, executions=None) -> tuple[int, int]:
         """Republish recent successful outputs without recalculating products."""
         if self.publisher is None:
@@ -295,7 +323,7 @@ class ProcessingService:
             item["run_name"] for item in executions if item["plugin_name"] != "manifest"
         )
         for name in names:
-            success = self.run_repo.latest_success(name)
+            success = self._current_success(name)
             if not success:
                 continue
             paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
@@ -391,18 +419,27 @@ class ProcessingService:
         executions = self._executions()
         media.animation_frames = self._animation_frames(executions)
         media.ensure_structure()
-        if not self.publisher.flat_latest:
-            return media.reconcile(set(media.animation_frames), set())
         self.restore_publication(executions)
         items = {}
+        images: set[Path] = set()
         for execution in executions:
-            success = self.run_repo.latest_success(execution["run_name"])
+            success = self._current_success(execution["run_name"])
             if not success:
                 continue
             paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
-            for item in self.publisher.latest_publications(paths):
-                items[item.image] = item
-        return media.publish_flat(items.values())
+            if self.publisher.flat_latest:
+                for item in self.publisher.latest_publications(paths):
+                    items[item.image] = item
+            else:
+                images.update(
+                    self.publisher.destination_for(path) for path in paths
+                    if is_latest_image(path)
+                )
+        if self.publisher.flat_latest and items:
+            return media.publish_flat(items.values())
+        if images:
+            return media.publish(images)
+        return {"series": 0, "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
 
     def preview(
         self, scans: list[Scan], limit: int = 100, *, domain: str | None = None, executions=None,
@@ -493,6 +530,7 @@ class ProcessingService:
                     continue
 
                 domain = request["domain"]
+                publish_scan = publish and self._is_fresh_observation(scan.observed_at)
                 local = dict(self.products[product_name])
                 local.update(execution["overrides"])
                 local.update(
@@ -501,7 +539,7 @@ class ProcessingService:
                         "_product_id": external_id,
                         "_request_id": request.get("request_id", ""),
                         "_output_layout": self.output_layout,
-                        "_write_latest": publish and not (self.publisher and self.publisher.flat_latest),
+                        "_write_latest": publish_scan and not (self.publisher and self.publisher.flat_latest),
                         "_domain": domain,
                         "domain": domain,
                     }
@@ -527,11 +565,13 @@ class ProcessingService:
                                  domain.get("id", ""), external_id, execution["label_layer"])
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
-                    if publish and self.publisher and result.status == RunStatus.SUCCEEDED:
+                    # Un render largo puede superar el límite mientras se procesa.
+                    publish_scan = publish_scan and self._is_fresh_observation(scan.observed_at)
+                    if publish_scan and self.publisher and result.status == RunStatus.SUCCEEDED:
                         self.publisher.publish(result.outputs)
                     self.run_repo.save(result)
                     results.append(result)
-                    if result.status == RunStatus.SUCCEEDED:
+                    if result.status == RunStatus.SUCCEEDED and publish_scan:
                         self._publish_media(media, result.outputs, attempted_media)
                     log.info(
                         "Producto %s completado en %.2f s.",
@@ -604,15 +644,11 @@ class ProcessingService:
             self.restore_publication(executions)
         if media is not None:
             for run_name in dict.fromkeys(run_names):
-                success = self.run_repo.latest_success(run_name)
+                success = self._current_success(run_name)
                 if success:
                     paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
                     self._publish_media(media, paths, attempted_media, retry=True)
-            active_media = set(media.animation_frames)
-            if self.publisher and not self.publisher.flat_latest:
-                try:
-                    media.reconcile(active_media, attempted_media)
-                except Exception:
-                    log.exception("Falló la recuperación de publicaciones desde el espejo local.")
+            # No recorrer aliases sueltos del espejo: solo la BD aporta una
+            # observación verificable para decidir si pueden republicarse.
         log_freshness(self.freshness(executions))
         return results

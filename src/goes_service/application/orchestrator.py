@@ -41,11 +41,18 @@ class Orchestrator:
         if not skip_download:
             try:
                 if live_cycle:
-                    self.c.provider.fetch(dry_run=dry_run, latest_only=True, **options)
+                    exit_code = self.c.provider.fetch(
+                        dry_run=dry_run, latest_only=True, **options
+                    )
                 elif at is None:
-                    self.c.provider.fetch(dry_run=dry_run, **options)
+                    exit_code = self.c.provider.fetch(dry_run=dry_run, **options)
                 else:
-                    self.c.provider.fetch(dry_run=dry_run, at=at, **options)
+                    exit_code = self.c.provider.fetch(dry_run=dry_run, at=at, **options)
+                if exit_code == 130:
+                    # KeyboardInterrupt no es Exception: una cancelación debe llegar
+                    # hasta la CLI sin ejecutar descubrimiento, productos ni publicación.
+                    log.warning("Ciclo GOES cancelado antes de descubrir o publicar imágenes.")
+                    raise KeyboardInterrupt
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run, **options)

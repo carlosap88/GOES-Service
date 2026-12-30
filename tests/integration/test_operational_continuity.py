@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -105,6 +105,11 @@ def test_failed_publication_preserves_previous_version(tmp_path, monkeypatch):
 
 
 def test_cycle_retries_only_unpublished_product(settings, monkeypatch):
+    # El fixture contiene una observación histórica fija; simular su ciclo operativo.
+    monkeypatch.setattr(
+        "goes_service.application.services.utcnow",
+        lambda: datetime(2026, 7, 21, 21, 15, tzinfo=timezone.utc),
+    )
     settings.raw["publishers"] = {"filesystem": {"enabled": True, "flat_latest": False, "destination": str(settings.path("output") / "public")}}
     create_scan(settings)
     container = build_container(settings)
@@ -186,6 +191,11 @@ def test_cycle_restores_previous_publication_without_regenerating(settings, tmp_
 
 
 def test_cycle_publishes_each_png_immediately_and_retries_without_rendering(settings, monkeypatch):
+    # El fixture contiene una observación histórica fija; simular su ciclo operativo.
+    monkeypatch.setattr(
+        "goes_service.application.services.utcnow",
+        lambda: datetime(2026, 7, 21, 21, 15, tzinfo=timezone.utc),
+    )
     settings.raw["publishers"] = {
         "filesystem": {"enabled": True, "flat_latest": False, "destination": str(settings.path("output") / "public")}
     }
@@ -258,6 +268,11 @@ def test_disappearing_netcdf_is_retried_without_consuming_product_attempts(setti
 
 
 def test_flat_publication_keeps_only_named_aliases_and_preserves_domain_histories(settings, monkeypatch):
+    # El fixture contiene una observación histórica fija; simular su ciclo operativo.
+    monkeypatch.setattr(
+        "goes_service.application.services.utcnow",
+        lambda: datetime(2026, 7, 21, 21, 15, tzinfo=timezone.utc),
+    )
     settings.raw["publishers"] = {"filesystem": {"enabled": True, "destination": str(settings.path("output").parent / "published")}}
     create_scan(settings)
     container = build_container(settings)

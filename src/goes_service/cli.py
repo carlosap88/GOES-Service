@@ -311,6 +311,9 @@ def main(argv=None):
                     skip_download=args.skip_download,
                     at=args.at, domain=args.domain,
                 )
+            except KeyboardInterrupt:
+                console.print("[yellow]Ciclo GOES cancelado.[/yellow]")
+                return 130
             except ValueError as exc:
                 console.print(str(exc), markup=False)
                 return 2
