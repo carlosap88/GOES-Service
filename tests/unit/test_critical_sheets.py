@@ -194,3 +194,21 @@ def test_fallback_can_process_but_cannot_authorize_remote_cleanup(tmp_path):
     requests.clear()
     assert repo.get_active_requests() == []
     assert repo.snapshot_valid is False
+
+
+def test_invalid_inventory_identifies_exact_physical_rows_and_rejects_ambiguous_domain(tmp_path, caplog):
+    request = {"CONFIGURACION_ID": "R", "DOMINIO_ID": "D1",
+               "PRODUCTO_ID": "GOES_CH13", "ESTADO": True}
+    domain = {"DOMINIO_ID": "D1", "NOMBRE": "PERU", "ESTADO": True,
+              "PROYECCION": "ABI"}
+    product = {"PRODUCTO_ID": "GOES_CH13", "FUENTE": "", "ACTIVO": True}
+    repo = repository(tmp_path, {
+        "PRODUCTOS_CONFIGURADOS": ([request], list(request)),
+        "DOMINIOS": ([domain, dict.fromkeys(domain, ""), dict(domain)], list(domain)),
+        "CATALOGO_PRODUCTOS": ([product], list(product)),
+    })
+    assert repo.get_active_requests() == []
+    assert repo.snapshot_valid is False
+    assert "DOMINIOS, fila 4: DOMINIO_ID 'D1' duplicado" in caplog.text
+    assert "CATALOGO_PRODUCTOS, fila 2: FUENTE vacía" in caplog.text
+    assert "PRODUCTOS_CONFIGURADOS, fila 2: configuración omitida" in caplog.text

@@ -12,6 +12,10 @@
 - Omitir filas completamente vacías de Sheets sin descartar estados FALSE/0. Mantener el bloqueo por datos incompletos.
 - Conciliar los archivos GOES en Dropbox con el inventario completo de solicitudes activas: retirar imágenes y animaciones inactivas o ausentes, incluso si no queda ninguna activa. Conservar carpetas, históricos y archivos ajenos; mantener las dos opciones explícitas de autorización del borrado.
 
+- RGB Día/Noche DIRMA: composición por capas válidas, respaldo monocanal y magenta para NoData; rechazo de imágenes totalmente inválidas. Realce diurno logarítmico, Rayleigh adaptada a C13, nubes nocturnas altas/bajas y mezcla solar suave 80–88°. Corrección de altura de navegación en PyOrbital y nitidez espacial sin mezcla RGB.
+- Inventario de Sheets: diagnóstico por hoja y fila, exclusión de referencias ambiguas y estado de inventario explícito en `health`. Diagnóstico de bloqueo concurrente sin traceback.
+- Documentación científica, diferencias con GeoColor CIRA y pruebas sintéticas de calidad de imagen.
+
 ## 2.1.0 - 2026-07-21
 
 - Descubrimiento basado en marcadores `*.ready`.

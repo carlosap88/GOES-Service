@@ -36,10 +36,19 @@ El flujo operativo genera productos para las solicitudes activas de Google Sheet
 
 Ejecute `goes-service --config config/settings.site.yaml doctor` y luego `run --dry-run --skip-download` con la misma opción global. Para el procesamiento cartográfico, verifique las paletas CPT, la leyenda y los límites requeridos por cada producto. Cartopy y PySpectral pueden necesitar acceso a sus recursos en la primera ejecución.
 
+### RGB Día/Noche DIRMA
+
+El compuesto local utiliza visible y Rayleigh adaptada a la temperatura de nube
+durante el día, y capas térmicas C13/C07 sobre un fondo nocturno de NASA. Se conserva
+la transición solar 80–88° y se usan mediciones monocanal como respaldo en lugar de
+manchas negras artificiales; el magenta indica ausencia de datos. Véase
+[el método científico y la bibliografía NOAA/CIRA/NASA](docs/GEOCOLOR_DIRMA.md).
+No equivale exactamente al producto oficial `GOES_GEOCOLOR_CIRA`.
+
 ### Protección del procesamiento y Dropbox
 
 - El remapeo ABI usa NetCDF4 y PROJ (pyproj), incluidos en `[science]`; no requiere GDAL ni `osgeo`. Cada banda usa sus propios ejes de navegación, con vecino más cercano, decodificación del empaquetado una sola vez y NoData conservado como NaN. Cuando existe DQF, solo se admiten píxeles con calidad 0.
-- La limpieza automática de archivos inactivos en Dropbox queda **deshabilitada** por defecto, incluso para instalaciones anteriores con `prune_inactive: true`. Solo se permite si también se configura expresamente `publishers.dropbox.allow_delete_inactive: true`. Antes de habilitar ambas opciones, revise el inventario y la hoja de solicitudes. Se omiten filas completamente vacías al consultar las hojas; las filas con datos pero sin estado válido bloquean la limpieza. Solo se retiran imágenes latest y MP4 gestionados que no correspondan a una solicitud activa, dentro de `/Dirma_Products/GOES Service`; se conservan carpetas, históricos y archivos ajenos. Un inventario incompleto o inválido bloquea el borrado, pero un inventario válido sin productos activos permite retirar el último producto. La ausencia de coincidencias remotas no impide retirar productos obsoletos. La publicación de productos activos requiere una observación vigente.
+- La limpieza automática de archivos inactivos en Dropbox queda **deshabilitada** por defecto, incluso para instalaciones anteriores con `prune_inactive: true`. Solo se permite si también se configura expresamente `publishers.dropbox.allow_delete_inactive: true`. Antes de habilitar ambas opciones, revise el inventario y la hoja de solicitudes. Se omiten filas completamente vacías al consultar las hojas; las filas con datos pero sin estado válido bloquean la limpieza. El log identifica la hoja y la fila de las inconsistencias; `health` marca un inventario externo inválido como no saludable. Solo se retiran imágenes latest y MP4 gestionados que no correspondan a una solicitud activa, dentro de `/Dirma_Products/GOES Service`; se conservan carpetas, históricos y archivos ajenos. Un inventario incompleto o inválido bloquea el borrado, pero un inventario válido sin productos activos permite retirar el último producto. La ausencia de coincidencias remotas no impide retirar productos obsoletos. La publicación de productos activos requiere una observación vigente.
 - La cancelación de una descarga NOAA (130) finaliza el ciclo sin más procesamiento ni publicación. Los productos activos solo se publican como vigentes si su hora de observación UTC está dentro de `monitoring.max_image_age_minutes` (25 por defecto); los archivos históricos se conservan, pero no se reenvían como latest. Las rutas de ambos layouts se normalizan a dominio/satélite/producto.
 - Valide en una instalación separada antes de actualizar producción; compare productos con datos ABI reales y ejecute `doctor` y `pytest`.
 

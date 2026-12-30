@@ -71,6 +71,35 @@ class GoogleSheetsRepository:
         self._drive_labels: DriveLabels | None = None
         self.snapshot_valid = False
         self._invalid_configuration = False
+        self._row_locations: dict[int, str] = {}
+
+    def _location(self, row: dict[str, Any], sheet: str) -> str:
+        return self._row_locations.get(id(row), sheet)
+
+    def _invalid(self, message: str, *args: Any) -> None:
+        self._invalid_configuration = True
+        log.warning("Inventario Sheets | " + message, *args)
+
+    def _index_rows(
+        self, rows: list[dict[str, Any]], sheet: str, key: str,
+    ) -> dict[str, dict[str, Any]]:
+        indexed: dict[str, dict[str, Any]] = {}
+        seen: dict[str, str] = {}
+        for row in rows:
+            identifier = self._text(row.get(key))
+            location = self._location(row, sheet)
+            if not identifier:
+                self._invalid("%s: %s vacío.", location, key)
+                continue
+            if identifier in seen:
+                self._invalid("%s: %s %r duplicado (primero: %s).",
+                              location, key, identifier, seen[identifier])
+                # No elegir silenciosamente entre dos dominios/productos ambiguos.
+                indexed.pop(identifier, None)
+                continue
+            seen[identifier] = location
+            indexed[identifier] = row
+        return indexed
 
     def connect(self) -> None:
         """Establece la conexión con Google Sheets."""
@@ -114,52 +143,49 @@ class GoogleSheetsRepository:
 
         self.snapshot_valid = False
         self._invalid_configuration = False
+        self._row_locations.clear()
         requests = self._configured_products()
         domains = self._read_records(self._config.domains_sheet)
         products = self._read_records(self._config.products_sheet)
 
-        domains_by_id = {
-            self._text(row.get("DOMINIO_ID")): row
-            for row in domains
-            if self._text(row.get("DOMINIO_ID"))
-        }
+        domains_by_id = self._index_rows(domains, self._config.domains_sheet, "DOMINIO_ID")
 
         domain_names: dict[str, int] = {}
         for row in domains_by_id.values():
             name = self._text(row.get("NOMBRE")).upper()
             domain_names[name] = domain_names.get(name, 0) + 1
 
-        domain_keys = {key.upper() for key in domains_by_id}
+        raw_domain_ids = {self._text(row.get("DOMINIO_ID")) for row in domains}
+        domain_keys = {key.upper() for key in raw_domain_ids}
 
-        products_by_id = {
-            self._text(row.get("PRODUCTO_ID")): row
-            for row in products
-            if self._text(row.get("PRODUCTO_ID"))
-        }
+        products_by_id = self._index_rows(products, self._config.products_sheet, "PRODUCTO_ID")
 
-        if len(domains_by_id) != len(domains) or len(products_by_id) != len(products):
-            self._invalid_configuration = True
-        if not domains_by_id or not products_by_id or any(
-            "ACTIVO" not in row and "ESTADO" not in row for row in products
-        ):
-            self._invalid_configuration = True
+        if not domains_by_id or not products_by_id:
+            self._invalid("DOMINIOS o CATALOGO_PRODUCTOS sin identificadores válidos.")
 
         for row in domains:
-            self._validate_status(row.get("ESTADO"))
+            self._validate_status(row.get("ESTADO"), self._location(row, self._config.domains_sheet))
         for row in products:
-            self._validate_status(row.get("ACTIVO", row.get("ESTADO")))
+            location = self._location(row, self._config.products_sheet)
+            self._validate_status(row.get("ACTIVO", row.get("ESTADO")), location)
             if not self._text(row.get("FUENTE")):
-                self._invalid_configuration = True
+                self._invalid("%s: FUENTE vacía para PRODUCTO_ID %r.",
+                              location, self._text(row.get("PRODUCTO_ID")))
 
         active_requests: list[dict[str, Any]] = []
-        seen_requests: set[str] = set()
+        seen_requests: dict[str, str] = {}
 
         for request in requests:
             # _configured_products ya validó los estados de configuraciones y detalles.
             request_id = self._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID"))
-            if not request_id or request_id in seen_requests:
-                self._invalid_configuration = True
-            seen_requests.add(request_id)
+            location = self._location(request, self._config.requests_sheet)
+            if not request_id:
+                self._invalid("%s: identificador de solicitud vacío.", location)
+            elif request_id in seen_requests:
+                self._invalid("%s: solicitud %r duplicada (primera: %s).",
+                              location, request_id, seen_requests[request_id])
+            else:
+                seen_requests[request_id] = location
             if not self._as_bool(request.get("ESTADO")):
                 continue
 
@@ -167,7 +193,7 @@ class GoogleSheetsRepository:
             product_id = self._text(request.get("PRODUCTO_ID"))
 
             domain = domains_by_id.get(domain_id)
-            if domain is None and domain_id:
+            if domain is None and domain_id and domain_id not in raw_domain_ids:
                 matches = [
                     row for row in domains_by_id.values()
                     if self._text(row.get("NOMBRE")).casefold() == domain_id.casefold()
@@ -177,9 +203,8 @@ class GoogleSheetsRepository:
             product = products_by_id.get(product_id)
 
             if domain is None or product is None:
-                self._invalid_configuration = True
-                log.warning("Configuración omitida: dominio %r o producto %r sin referencia válida.",
-                            domain_id, product_id)
+                self._invalid("%s: configuración omitida; dominio %r o producto %r sin referencia válida.",
+                              location, domain_id, product_id)
                 continue
 
             if not self._as_bool(domain.get("ESTADO")):
@@ -203,10 +228,9 @@ class GoogleSheetsRepository:
                     labels_column=self._config.labels_column,
                 )
             except GoogleSheetsRepositoryError as exc:
-                self._invalid_configuration = True
-                log.warning(
-                    "Solicitud %s, producto %s y dominio %s omitidos: %s",
-                    normalized_id,
+                self._invalid(
+                    "%s: solicitud %s, producto %s y dominio %s omitidos: %s",
+                    location, normalized_id,
                     product_id,
                     domain_id,
                     exc,
@@ -225,13 +249,18 @@ class GoogleSheetsRepository:
 
     def _configured_products(self) -> list[dict[str, Any]]:
         configurations = self.get_requests()
-        parent_ids: set[str] = set()
+        parent_ids: dict[str, str] = {}
         for row in configurations:
-            self._validate_status(row.get("ESTADO"))
+            location = self._location(row, self._config.requests_sheet)
+            self._validate_status(row.get("ESTADO"), location)
             row_id = self._text(row.get("CONFIGURACION_ID") or row.get("SOLICITUD_ID"))
-            if not row_id or row_id in parent_ids:
-                self._invalid_configuration = True
-            parent_ids.add(row_id)
+            if not row_id:
+                self._invalid("%s: CONFIGURACION_ID/SOLICITUD_ID vacío.", location)
+            elif row_id in parent_ids:
+                self._invalid("%s: configuración %r duplicada (primera: %s).",
+                              location, row_id, parent_ids[row_id])
+            else:
+                parent_ids[row_id] = location
         try:
             details = self._read_records("DETALLE_PRODUCTOS")
         except GoogleSheetsRepositoryError as exc:
@@ -239,40 +268,42 @@ class GoogleSheetsRepository:
                 raise
             return configurations
 
-        parents = {
-            self._text(row.get("CONFIGURACION_ID")): row
-            for row in configurations if self._text(row.get("CONFIGURACION_ID"))
-        }
+        parents = self._index_rows(
+            [row for row in configurations if self._text(row.get("CONFIGURACION_ID"))],
+            self._config.requests_sheet, "CONFIGURACION_ID",
+        )
         with_details = set()
         products = []
         detail_ids: set[str] = set()
         for detail in details:
-            self._validate_status(detail.get("ESTADO"))
+            location = self._location(detail, "DETALLE_PRODUCTOS")
+            self._validate_status(detail.get("ESTADO"), location)
             detail_id = self._text(detail.get("DETALLE_ID"))
             parent_id = self._text(detail.get("CONFIGURACION_ID"))
             parent = parents.get(parent_id)
             if not detail_id or detail_id in detail_ids or parent is None:
-                self._invalid_configuration = True
-                log.warning("Detalle de producto %r omitido: ID o configuración %r inválidos.", detail_id, parent_id)
+                self._invalid("%s: detalle %r omitido; ID o configuración %r inválidos.",
+                              location, detail_id, parent_id)
                 continue
             detail_ids.add(detail_id)
             with_details.add(parent_id)
             if not self._text(detail.get("PRODUCTO_ID")):
-                self._invalid_configuration = True
+                self._invalid("%s: PRODUCTO_ID vacío.", location)
             if not self._as_bool(parent.get("ESTADO")):
                 continue
-            products.append(dict(
-                detail,
-                DOMINIO_ID=parent.get("DOMINIO_ID"),
+            merged = dict(
+                detail, DOMINIO_ID=parent.get("DOMINIO_ID"),
                 FECHA_CONFIGURACION=parent.get("FECHA_CONFIGURACION"),
-            ))
+            )
+            self._row_locations[id(merged)] = location
+            products.append(merged)
 
         for row in configurations:
             if (self._as_bool(row.get("ESTADO"))
                     and self._text(row.get("CONFIGURACION_ID")) not in with_details
                     and not self._text(row.get("PRODUCTO_ID"))):
-                self._invalid_configuration = True
-                log.warning("Configuración activa sin producto ni detalle válido.")
+                self._invalid("%s: configuración activa sin producto ni detalle válido.",
+                              self._location(row, self._config.requests_sheet))
         products.extend(
             row for row in configurations
             if self._text(row.get("CONFIGURACION_ID")) not in with_details
@@ -346,10 +377,11 @@ class GoogleSheetsRepository:
                     raise ValueError(f"Falta identificador de configuración en {worksheet_name!r}")
             # gspread incluye filas intermedias vacías. Validar primero la cabecera
             # y omitir solo filas sin ningún dato (FALSE y 0 son datos reales).
-            populated = [
-                row for row in rows
-                if any(self._text(value) for value in row.values())
-            ]
+            populated = []
+            for number, row in enumerate(rows, start=2):
+                if any(self._text(value) for value in row.values()):
+                    self._row_locations[id(row)] = f"{worksheet_name}, fila {number}"
+                    populated.append(row)
             if len(populated) != len(rows):
                 log.info("%s: %d filas vacías omitidas.", worksheet_name, len(rows) - len(populated))
             return populated
@@ -482,12 +514,12 @@ class GoogleSheetsRepository:
             "ACTIVO",
         }
 
-    def _validate_status(self, value: Any) -> None:
+    def _validate_status(self, value: Any, location: str = "Sheets") -> None:
         if not self._as_bool(value) and self._text(value).upper() not in {
             "FALSE", "NO", "0", "INACTIVO", "DESACTIVADO",
         }:
-            self._invalid_configuration = True
-            log.warning("ESTADO/ACTIVO sin valor reconocido; limpieza remota bloqueada.")
+            self._invalid("%s: ESTADO/ACTIVO sin valor reconocido: %r; limpieza remota bloqueada.",
+                          location, value)
 
     @classmethod
     def _as_float(cls, value: Any) -> float:

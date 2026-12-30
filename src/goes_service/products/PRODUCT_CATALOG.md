@@ -4,6 +4,7 @@
 
 - `GOES_CH01` a `GOES_CH16` y `GOES_CH09_ALT` para el realce alternativo de B09.
 - `GOES_TRUECOLOR`, `GOES_RGB_DIA_NOCHE_DIRMA` y `GOES_SIMPLE_WATER_VAPOR`, calculados con datos ABI.
+- [Método RGB Día/Noche DIRMA](../../../docs/GEOCOLOR_DIRMA.md): aproximación local al GeoColor con respaldo monocanal y magenta S/D.
 - `GOES_GEOCOLOR_CIRA`, imagen oficial reproyectada desde las teselas de CIRA SLIDER.
 - `GOES_BANDS` y `GOES_MANIFEST`, vistas rápidas y manifiesto técnico.
 

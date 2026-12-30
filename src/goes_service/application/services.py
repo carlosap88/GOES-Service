@@ -285,10 +285,14 @@ class ProcessingService:
     def freshness(self, executions=None) -> dict:
         if executions is None:
             executions = self._executions()
-        return image_freshness(
+        report = image_freshness(
             (item["run_name"] for item in executions if item["plugin_name"] != "manifest"),
             self.run_repo, self.publisher, self.max_image_age_minutes,
         )
+        if self.request_service.inventory_snapshot_valid is not None:
+            report["inventory_valid"] = self.cleanup_snapshot_valid
+            report["ok"] = report["ok"] and self.cleanup_snapshot_valid
+        return report
 
     def _is_fresh_observation(self, observed_at: datetime | str | None) -> bool:
         """Solo una observación fechada y vigente puede publicarse como latest."""

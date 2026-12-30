@@ -359,3 +359,15 @@ def test_live_cycle_recovers_missing_output_and_ignores_unsupported_product(sett
     repaired, = runner.run(skip_download=True)[1]
     assert repaired.status == RunStatus.SUCCEEDED
     assert archive.is_file()
+
+
+def test_health_reports_invalid_external_inventory(settings, monkeypatch):
+    container = build_container(settings)
+    processing = container.processing_service
+    monkeypatch.setattr(
+        type(container.request_service), "inventory_snapshot_valid",
+        property(lambda _self: False),
+    )
+    result = processing.freshness(executions=[])
+    assert result["inventory_valid"] is False
+    assert result["ok"] is False

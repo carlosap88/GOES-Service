@@ -196,6 +196,14 @@ def _run_cleanup(s, args, lock):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except LockError as exc:
+        console.print(str(exc), markup=False)
+        return 2
+
+
+def _main(argv=None):
     args = parser().parse_args(argv)
     if args.command == "version":
         console.print(__version__)

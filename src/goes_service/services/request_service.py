@@ -64,8 +64,14 @@ class RequestService:
         )
 
     @property
+    def inventory_snapshot_valid(self) -> bool | None:
+        """None para repositorios locales, que no tienen snapshot externo."""
+        value = getattr(self._repository, "snapshot_valid", None)
+        return value if isinstance(value, bool) else None
+
+    @property
     def snapshot_valid_for_cleanup(self) -> bool:
-        return getattr(self._repository, "snapshot_valid", False) is True
+        return self.inventory_snapshot_valid is True
 
     def resolve_labels(self, reference: str) -> Path:
         resolver = getattr(self._repository, "resolve_labels", None)

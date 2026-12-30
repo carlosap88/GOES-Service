@@ -112,6 +112,17 @@ def _read_data(dataset: Dataset, name: str, key):
     return data
 
 
+def geographic_pixel_centers(
+    domain: list[float], shape: tuple[int, int],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Centros de píxel EPSG:4326, coherentes con remap_variable."""
+    height, width = shape
+    west, south, east, north = domain
+    lon = west + (np.arange(width, dtype=np.float64) + 0.5) * (east - west) / width
+    lat = north - (np.arange(height, dtype=np.float64) + 0.5) * (north - south) / height
+    return lon, lat
+
+
 def remap_variable(
     file_path: Path,
     variable_name: str,
@@ -143,11 +154,11 @@ def remap_variable(
             raise ValueError("La variable ABI no corresponde a los ejes x/y")
         transformer = _transformer(navigation)
         output = np.full((height, width), np.nan, dtype=np.float32)
-        lon = west + (np.arange(width) + 0.5) * (east - west) / width
+        lon, latitude = geographic_pixel_centers(domain, output.shape)
         # Bloques de filas y ventanas de lectura: evita cargar cada disco completo.
         for start in range(0, height, 128):
             stop = min(start + 128, height)
-            lat = north - (np.arange(start, stop) + 0.5) * (north - south) / height
+            lat = latitude[start:stop]
             lons, lats = np.meshgrid(lon, lat)
             sx, sy = transformer.transform(lons, lats)
             ix, iy = (sx - x[0]) / dx, (sy - y[0]) / dy
