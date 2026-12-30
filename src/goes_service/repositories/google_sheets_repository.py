@@ -155,7 +155,7 @@ class GoogleSheetsRepository:
         seen_requests: set[str] = set()
 
         for request in requests:
-            self._validate_status(request.get("ESTADO"))
+            # _configured_products ya validó los estados de configuraciones y detalles.
             request_id = self._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID"))
             if not request_id or request_id in seen_requests:
                 self._invalid_configuration = True
@@ -214,9 +214,13 @@ class GoogleSheetsRepository:
                 continue
             active_requests.append(normalized)
 
-        self.snapshot_valid = bool(active_requests) and not self._invalid_configuration
+        # Un inventario leído y validado puede contener cero productos activos.
+        # No equivale a una lectura incompleta: permite retirar el último producto.
+        self.snapshot_valid = not self._invalid_configuration
         if not self.snapshot_valid:
-            log.warning("Snapshot de Google Sheets incompleto o vacío; limpieza remota bloqueada.")
+            log.warning("Snapshot de Google Sheets incompleto o inválido; limpieza remota bloqueada.")
+        else:
+            log.info("Snapshot de Google Sheets válido: %d solicitudes activas.", len(active_requests))
         return active_requests
 
     def _configured_products(self) -> list[dict[str, Any]]:
@@ -299,6 +303,13 @@ class GoogleSheetsRepository:
         except GoogleSheetsRepositoryError as exc:
             if name not in alternatives or not isinstance(exc.__cause__, gspread.WorksheetNotFound):
                 raise
+            # La hoja alternativa permite continuidad de procesamiento, pero
+            # no demuestra qué productos siguen en la hoja operativa configurada.
+            self._invalid_configuration = True
+            log.warning(
+                "Hoja %s ausente; consultando %s sin autorizar limpieza remota.",
+                name, alternatives[name],
+            )
             return self._read_records(alternatives[name])
 
     def _read_records(self, worksheet_name: str) -> list[dict[str, Any]]:
@@ -326,11 +337,22 @@ class GoogleSheetsRepository:
                     {"ACTIVO", "ESTADO"} & headers
                 ):
                     raise ValueError(f"Falta ACTIVO o ESTADO en {worksheet_name!r}")
-                if worksheet_name == "PRODUCTOS_CONFIGURADOS" and not (
-                    {"CONFIGURACION_ID", "SOLICITUD_ID", "PRODUCTO_ID"} & headers
+                request_sheets = {
+                    self._config.requests_sheet, "PRODUCTOS_CONFIGURADOS", "SOLICITUDES",
+                }
+                if worksheet_name in request_sheets and not (
+                    {"CONFIGURACION_ID", "SOLICITUD_ID"} & headers
                 ):
                     raise ValueError(f"Falta identificador de configuración en {worksheet_name!r}")
-            return rows
+            # gspread incluye filas intermedias vacías. Validar primero la cabecera
+            # y omitir solo filas sin ningún dato (FALSE y 0 son datos reales).
+            populated = [
+                row for row in rows
+                if any(self._text(value) for value in row.values())
+            ]
+            if len(populated) != len(rows):
+                log.info("%s: %d filas vacías omitidas.", worksheet_name, len(rows) - len(populated))
+            return populated
 
         except gspread.WorksheetNotFound as exc:
             raise GoogleSheetsRepositoryError(

@@ -126,6 +126,33 @@ sin consultar NOAA. Utilice la misma configuración del ciclo principal para
 que ambos comandos compartan el bloqueo. El historial de versiones que
 gestiona Dropbox depende de la cuenta.
 
+### Retirar productos desactivados o eliminados de AppSheet
+
+Para habilitar la conciliación en ciclos automáticos completos, configure
+ambas opciones en el bloque existente de `publishers.dropbox` del YAML local:
+
+```yaml
+publishers:
+  dropbox:
+    enabled: true
+    prune_inactive: true
+    allow_delete_inactive: true
+    folder: "/Dirma_Products/GOES Service"
+```
+
+No reemplace las demás opciones de publicación ni las credenciales. El
+servicio omite las filas completamente vacías de Google Sheets y reconoce
+los valores booleanos TRUE/FALSE; una fila con información pero sin estado
+válido sigue bloqueando el borrado. En cada ciclo completo se retiran los
+latest y MP4 gestionados que no tengan una solicitud GOES activa en su
+dominio, incluso si el inventario validado contiene cero solicitudes
+activas. Las animaciones de productos activos que se deshabiliten también
+se retiran. Se mantienen las carpetas de dominio y ANIMACIONES, los históricos
+y los archivos fuera del esquema gestionado, incluido GFS. Una lectura
+incompleta de Sheets o Dropbox, la ausencia de la hoja de solicitudes
+configurada, una solicitud activa no interpretable y las
+ejecuciones parciales / simuladas no autorizan esta limpieza.
+
 ### Listar carpetas Dropbox
 
 Para consultar las carpetas de la aplicación publicadora, ejecute

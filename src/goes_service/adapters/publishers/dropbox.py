@@ -132,10 +132,12 @@ class DropboxPublisher:
                 raise ValueError(f"Dominio inválido para Dropbox: {domain!r}")
             self._ensure_directory(self.root / domain / "ANIMACIONES")
 
-    def prune_inactive(self, active: dict[tuple[str, str], bool]) -> None:
-        """Retira solo archivos gestionados; nunca carpetas ni inventarios vacíos."""
-        if not active:
-            log.warning("Dropbox GOES | limpieza bloqueada: inventario activo vacío")
+    def prune_inactive(
+        self, active: dict[tuple[str, str], bool], *, snapshot_valid: bool = False,
+    ) -> None:
+        """Retira archivos GOES gestionados que no figuran en el inventario válido."""
+        if snapshot_valid is not True:
+            log.warning("Dropbox GOES | limpieza bloqueada: inventario no validado")
             return
         active = {
             (domain.casefold(), product.casefold()): video
@@ -152,7 +154,6 @@ class DropboxPublisher:
         page = self.client.files_list_folder(self.root.as_posix(), recursive=True)
         root = PurePosixPath(self.root.as_posix().lower())
         removed_files = set()
-        found_active = False
         while True:
             for entry in page.entries:
                 path = PurePosixPath(entry.path_lower)
@@ -162,30 +163,36 @@ class DropboxPublisher:
                     continue
                 parts = path.relative_to(root).parts
                 domain = parts[0]
-                image = re.fullmatch(r"g\d{2}_([a-z0-9][a-z0-9_-]*)_latest\.(?:png|webp)", parts[-1])
+                if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", domain):
+                    continue
+                image = re.fullmatch(
+                    r"(?:g|goes)\d{2}_([a-z0-9][a-z0-9_-]*)_latest\.(?:png|webp)",
+                    parts[-1],
+                )
+                if image is None:
+                    # Nombre plano antiguo: PERU_CH13_GOES19_latest.png.
+                    image = re.fullmatch(
+                        rf"{re.escape(domain)}_([a-z0-9][a-z0-9_-]*)_(?:g|goes)\d{{2}}"
+                        r"_latest\.(?:png|webp)", parts[-1],
+                    )
                 video = re.fullmatch(
-                    rf"g\d{{2}}_([a-z0-9][a-z0-9_-]*)_{re.escape(domain)}\.mp4", parts[-1]
+                    rf"(?:g|goes)\d{{2}}_([a-z0-9][a-z0-9_-]*)_{re.escape(domain)}\.mp4",
+                    parts[-1],
                 )
                 if len(parts) == 2 and image:
-                    if (domain, image[1]) in active:
-                        found_active = True
-                    else:
+                    if (domain, image[1].removeprefix("goes_")) not in active:
                         removed_files.add(path)
                 elif len(parts) == 3 and parts[1] == "animaciones" and video:
-                    if active.get((domain, video[1]), False):
-                        found_active = True
-                    else:
+                    if not active.get((domain, video[1].removeprefix("goes_")), False):
                         removed_files.add(path)
             if not page.has_more:
                 break
             page = self.client.files_list_folder_continue(page.cursor)
 
-        # No borrar cuando el inventario remoto no contiene ningún archivo activo:
-        # puede ser un conjunto de solicitudes parcial o una raíz equivocada.
-        # Se conserva toda carpeta, incluso si está vacía.
-        if not found_active:
-            log.warning("Dropbox GOES | limpieza bloqueada: sin coincidencias activas remotas")
-            return
+        # Solo después de leer todas las páginas. No se borran carpetas,
+        # históricos, archivos ajenos ni rutas fuera de la raíz GOES.
+        # Un inventario válido puede estar vacío o no coincidir con ningún
+        # archivo remoto (p. ej. el último producto fue desactivado).
         for path in sorted(removed_files):
             self.client.files_delete_v2(path.as_posix())
             log.info("Dropbox GOES | retirado | %s", path)

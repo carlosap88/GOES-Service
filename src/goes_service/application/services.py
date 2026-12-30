@@ -92,6 +92,7 @@ class ProcessingService:
         self.max_image_age_minutes = max_image_age_minutes
         self.output_layout = output_layout
         self.media_factory = media_factory
+        self.cleanup_snapshot_valid = False
 
     @staticmethod
     def _missing_input(scan: Scan) -> Path | None:
@@ -239,6 +240,10 @@ class ProcessingService:
             target is None and len(executions) == eligible
             and self.request_service.snapshot_valid_for_cleanup is True
         )
+        if self.cleanup_snapshot_valid:
+            log.info("Inventario GOES válido: %d ejecuciones activas.", len(executions))
+        elif target is None and eligible != len(executions):
+            log.warning("Inventario GOES incompleto: limpieza remota bloqueada.")
         if target and not executions:
             raise ValueError(f"No hay productos activos para el dominio {domain!r}.")
         return executions
@@ -403,10 +408,7 @@ class ProcessingService:
                 for product in products:
                     key = (domain, product.removeprefix("GOES_"))
                     active[key] = active.get(key, False) or item["request"].get("animation_frames", 10) > 0
-            if not active:
-                log.warning("Dropbox GOES | limpieza bloqueada: sin ejecuciones activas")
-                return
-            media.publisher.prune_inactive(active)
+            media.publisher.prune_inactive(active, snapshot_valid=True)
         except Exception:
             log.exception("GOES | no se pudo completar la limpieza de Dropbox; continúa el ciclo.")
 
