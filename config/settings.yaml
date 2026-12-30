@@ -250,7 +250,9 @@ publishers:
 
   dropbox:
     enabled: true
-    prune_inactive: true
+    # La limpieza destructiva requiere habilitar explícitamente ambos valores.
+    prune_inactive: false
+    allow_delete_inactive: false
     image_format: webp
     credentials_file: "secrets/dropbox.credentials.json"
     folder: "/Dirma_Products/GOES Service"

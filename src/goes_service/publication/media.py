@@ -187,7 +187,8 @@ def build_media_publisher(settings: Settings) -> MediaPublication:
     return MediaPublication(
         source, destination, publisher, animator,
         prune_inactive=settings.section("google_sheets").get("enabled") is True
-        and dropbox.get("prune_inactive", True) is True,
+        and dropbox.get("prune_inactive", False) is True
+        and dropbox.get("allow_delete_inactive", False) is True,
     )
 
 

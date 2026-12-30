@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 — correcciones críticas de auditoría
+
+- Remapeo ABI empaquetado con pyproj, independiente de GDAL y de rutas del repositorio.
+- Protección de NoData, escala/offset, DQF y navegación por banda; filtro True Color sin propagación de NaN.
+- Validación de esquemas alternativos de Sheets, estados, referencias e inventarios; limpieza Dropbox deshabilitada por defecto y limitada a archivos gestionados.
+- Pruebas de regresión con NetCDF sintético, Sheets y Dropbox simulados.
+
 ## 2.1.0 - 2026-07-21
 
 - Descubrimiento basado en marcadores `*.ready`.

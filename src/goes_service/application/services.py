@@ -375,6 +375,9 @@ class ProcessingService:
                 for product in products:
                     key = (domain, product.removeprefix("GOES_"))
                     active[key] = active.get(key, False) or item["request"].get("animation_frames", 10) > 0
+            if not active:
+                log.warning("Dropbox GOES | limpieza bloqueada: sin ejecuciones activas")
+                return
             media.publisher.prune_inactive(active)
         except Exception:
             log.exception("GOES | no se pudo completar la limpieza de Dropbox; continúa el ciclo.")

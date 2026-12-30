@@ -119,6 +119,8 @@ publishers:
     enabled: false
     credentials_file: secrets/dropbox.credentials.json
     folder: "/Dirma_Products/GOES Service"
+    prune_inactive: false
+    allow_delete_inactive: false
 
 animation:
   ffmpeg: ffmpeg

@@ -32,9 +32,15 @@ La configuración de ejemplo usa rutas locales, NOAA como proveedor y el manifie
 
 ## Procesamiento científico
 
-El flujo operativo genera productos para las solicitudes activas de Google Sheets. Configure una copia de `config/settings.example.yaml` dentro de `config/`, active `google_sheets` e indique el ID de su hoja y la ruta del JSON de la cuenta de servicio. Comparta la hoja con dicha cuenta. Mantenga el JSON fuera del control de versiones. El servicio utiliza las pestañas `SOLICITUDES`, `DOMINIOS` y `CATALOGO_PRODUCTOS` por defecto.
+El flujo operativo genera productos para las solicitudes activas de Google Sheets. Configure una copia de `config/settings.example.yaml` dentro de `config/`, active `google_sheets` e indique el ID de su hoja y la ruta del JSON de la cuenta de servicio. Comparta la hoja con dicha cuenta. Mantenga el JSON fuera del control de versiones. El servicio utiliza `PRODUCTOS_CONFIGURADOS`, `DETALLE_PRODUCTOS`, `DOMINIOS` y `CATALOGO_PRODUCTOS`, con compatibilidad para `SOLICITUDES`. Ambas alternativas validan columnas obligatorias y estados antes de permitir la limpieza remota.
 
 Ejecute `goes-service --config config/settings.site.yaml doctor` y luego `run --dry-run --skip-download` con la misma opción global. Para el procesamiento cartográfico, verifique las paletas CPT, la leyenda y los límites requeridos por cada producto. Cartopy y PySpectral pueden necesitar acceso a sus recursos en la primera ejecución.
+
+### Protección del procesamiento y Dropbox
+
+- El remapeo ABI usa NetCDF4 y PROJ (pyproj), incluidos en `[science]`; no requiere GDAL ni `osgeo`. Cada banda usa sus propios ejes de navegación, con vecino más cercano, decodificación del empaquetado una sola vez y NoData conservado como NaN. Cuando existe DQF, solo se admiten píxeles con calidad 0.
+- La limpieza automática de archivos inactivos en Dropbox queda **deshabilitada** por defecto, incluso para instalaciones anteriores con `prune_inactive: true`. Solo se permite si también se configura expresamente `publishers.dropbox.allow_delete_inactive: true`. Antes de habilitar ambas opciones, revise el inventario y la hoja de solicitudes. Nunca se borran carpetas ni archivos ajenos al esquema GOES; un snapshot incompleto/vacío bloquea la limpieza. La publicación de productos activos no cambia.
+- Valide en una instalación separada antes de actualizar producción; compare productos con datos ABI reales y ejecute `doctor` y `pytest`.
 
 ## Servicio programado
 

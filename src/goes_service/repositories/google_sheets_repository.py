@@ -69,6 +69,8 @@ class GoogleSheetsRepository:
         self._config = config
         self._spreadsheet: gspread.Spreadsheet | None = None
         self._drive_labels: DriveLabels | None = None
+        self.snapshot_valid = False
+        self._invalid_configuration = False
 
     def connect(self) -> None:
         """Establece la conexión con Google Sheets."""
@@ -142,9 +144,22 @@ class GoogleSheetsRepository:
         ):
             self._invalid_configuration = True
 
+        for row in domains:
+            self._validate_status(row.get("ESTADO"))
+        for row in products:
+            self._validate_status(row.get("ACTIVO", row.get("ESTADO")))
+            if not self._text(row.get("FUENTE")):
+                self._invalid_configuration = True
+
         active_requests: list[dict[str, Any]] = []
+        seen_requests: set[str] = set()
 
         for request in requests:
+            self._validate_status(request.get("ESTADO"))
+            request_id = self._text(request.get("DETALLE_ID") or request.get("CONFIGURACION_ID") or request.get("SOLICITUD_ID"))
+            if not request_id or request_id in seen_requests:
+                self._invalid_configuration = True
+            seen_requests.add(request_id)
             if not self._as_bool(request.get("ESTADO")):
                 continue
 
@@ -199,11 +214,20 @@ class GoogleSheetsRepository:
                 continue
             active_requests.append(normalized)
 
-        self.snapshot_valid = not self._invalid_configuration
+        self.snapshot_valid = bool(active_requests) and not self._invalid_configuration
+        if not self.snapshot_valid:
+            log.warning("Snapshot de Google Sheets incompleto o vacío; limpieza remota bloqueada.")
         return active_requests
 
     def _configured_products(self) -> list[dict[str, Any]]:
         configurations = self.get_requests()
+        parent_ids: set[str] = set()
+        for row in configurations:
+            self._validate_status(row.get("ESTADO"))
+            row_id = self._text(row.get("CONFIGURACION_ID") or row.get("SOLICITUD_ID"))
+            if not row_id or row_id in parent_ids:
+                self._invalid_configuration = True
+            parent_ids.add(row_id)
         try:
             details = self._read_records("DETALLE_PRODUCTOS")
         except GoogleSheetsRepositoryError as exc:
@@ -217,15 +241,20 @@ class GoogleSheetsRepository:
         }
         with_details = set()
         products = []
+        detail_ids: set[str] = set()
         for detail in details:
+            self._validate_status(detail.get("ESTADO"))
             detail_id = self._text(detail.get("DETALLE_ID"))
             parent_id = self._text(detail.get("CONFIGURACION_ID"))
             parent = parents.get(parent_id)
-            if not detail_id or parent is None:
+            if not detail_id or detail_id in detail_ids or parent is None:
                 self._invalid_configuration = True
                 log.warning("Detalle de producto %r omitido: ID o configuración %r inválidos.", detail_id, parent_id)
                 continue
+            detail_ids.add(detail_id)
             with_details.add(parent_id)
+            if not self._text(detail.get("PRODUCTO_ID")):
+                self._invalid_configuration = True
             if not self._as_bool(parent.get("ESTADO")):
                 continue
             products.append(dict(
@@ -234,6 +263,12 @@ class GoogleSheetsRepository:
                 FECHA_CONFIGURACION=parent.get("FECHA_CONFIGURACION"),
             ))
 
+        for row in configurations:
+            if (self._as_bool(row.get("ESTADO"))
+                    and self._text(row.get("CONFIGURACION_ID")) not in with_details
+                    and not self._text(row.get("PRODUCTO_ID"))):
+                self._invalid_configuration = True
+                log.warning("Configuración activa sin producto ni detalle válido.")
         products.extend(
             row for row in configurations
             if self._text(row.get("CONFIGURACION_ID")) not in with_details
@@ -276,14 +311,25 @@ class GoogleSheetsRepository:
             rows = worksheet.get_all_records()
             required = {
                 self._config.requests_sheet: {"DOMINIO_ID", "ESTADO"},
+                "PRODUCTOS_CONFIGURADOS": {"DOMINIO_ID", "ESTADO"},
+                "SOLICITUDES": {"DOMINIO_ID", "PRODUCTO_ID", "ESTADO"},
                 self._config.domains_sheet: {"DOMINIO_ID", "NOMBRE", "ESTADO"},
-                self._config.products_sheet: {"PRODUCTO_ID"},
+                self._config.products_sheet: {"PRODUCTO_ID", "FUENTE"},
                 "DETALLE_PRODUCTOS": {"DETALLE_ID", "CONFIGURACION_ID", "PRODUCTO_ID", "ESTADO"},
             }.get(worksheet_name, set())
             if required:
                 headers = set(rows[0]) if rows else set(worksheet.row_values(1))
-                if not required.issubset(headers):
-                    raise ValueError(f"Columnas requeridas ausentes en {worksheet_name!r}")
+                missing = required - headers
+                if missing:
+                    raise ValueError(f"Columnas ausentes en {worksheet_name!r}: {sorted(missing)}")
+                if worksheet_name == self._config.products_sheet and not (
+                    {"ACTIVO", "ESTADO"} & headers
+                ):
+                    raise ValueError(f"Falta ACTIVO o ESTADO en {worksheet_name!r}")
+                if worksheet_name == "PRODUCTOS_CONFIGURADOS" and not (
+                    {"CONFIGURACION_ID", "SOLICITUD_ID", "PRODUCTO_ID"} & headers
+                ):
+                    raise ValueError(f"Falta identificador de configuración en {worksheet_name!r}")
             return rows
 
         except gspread.WorksheetNotFound as exc:
@@ -413,6 +459,13 @@ class GoogleSheetsRepository:
             "1",
             "ACTIVO",
         }
+
+    def _validate_status(self, value: Any) -> None:
+        if not self._as_bool(value) and self._text(value).upper() not in {
+            "FALSE", "NO", "0", "INACTIVO", "DESACTIVADO",
+        }:
+            self._invalid_configuration = True
+            log.warning("ESTADO/ACTIVO sin valor reconocido; limpieza remota bloqueada.")
 
     @classmethod
     def _as_float(cls, value: Any) -> float:

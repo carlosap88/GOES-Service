@@ -133,52 +133,63 @@ class DropboxPublisher:
             self._ensure_directory(self.root / domain / "ANIMACIONES")
 
     def prune_inactive(self, active: dict[tuple[str, str], bool]) -> None:
-        """Concilia exclusivamente la raíz GOES con productos activos y sus MP4."""
+        """Retira solo archivos gestionados; nunca carpetas ni inventarios vacíos."""
+        if not active:
+            log.warning("Dropbox GOES | limpieza bloqueada: inventario activo vacío")
+            return
+        active = {
+            (domain.casefold(), product.casefold()): video
+            for (domain, product), video in active.items()
+        }
+        if any(
+            not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", domain)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", product)
+            or not isinstance(video, bool)
+            for (domain, product), video in active.items()
+        ):
+            raise ValueError("Inventario activo inválido para limpieza Dropbox")
         self.ensure_root()
         page = self.client.files_list_folder(self.root.as_posix(), recursive=True)
         root = PurePosixPath(self.root.as_posix().lower())
-        folders = set()
         removed_files = set()
-        keep = set()
-        active = {(domain.casefold(), product.casefold()): video
-                  for (domain, product), video in active.items()}
-        active_domains = {domain for domain, _ in active}
+        found_active = False
         while True:
             for entry in page.entries:
                 path = PurePosixPath(entry.path_lower)
-                if path == root or not path.is_relative_to(root):
+                if path == root or not path.is_relative_to(root) or ".." in path.parts:
                     raise ValueError(f"Ruta fuera de la carpeta GOES: {path}")
-                parts = path.relative_to(root).parts
-                domain = parts[0]
-                if isinstance(entry, files.FolderMetadata):
-                    folders.add(path)
-                    if len(parts) == 1 and domain in active_domains:
-                        keep.add(path)
-                    continue
                 if not isinstance(entry, files.FileMetadata):
                     continue
-                image = re.fullmatch(r"g\d{2}_(.+)_latest\.(?:png|webp)", parts[-1])
-                video = re.fullmatch(rf"g\d{{2}}_(.+)_{re.escape(domain)}\.mp4", parts[-1])
-                if len(parts) == 2 and image and (domain, image[1]) in active:
-                    keep.update(path.parents)
-                elif len(parts) == 3 and parts[1] == "animaciones" and video and active.get((domain, video[1])):
-                    keep.update(path.parents)
-                else:
-                    removed_files.add(path)
+                parts = path.relative_to(root).parts
+                domain = parts[0]
+                image = re.fullmatch(r"g\d{2}_([a-z0-9][a-z0-9_-]*)_latest\.(?:png|webp)", parts[-1])
+                video = re.fullmatch(
+                    rf"g\d{{2}}_([a-z0-9][a-z0-9_-]*)_{re.escape(domain)}\.mp4", parts[-1]
+                )
+                if len(parts) == 2 and image:
+                    if (domain, image[1]) in active:
+                        found_active = True
+                    else:
+                        removed_files.add(path)
+                elif len(parts) == 3 and parts[1] == "animaciones" and video:
+                    if active.get((domain, video[1]), False):
+                        found_active = True
+                    else:
+                        removed_files.add(path)
             if not page.has_more:
                 break
             page = self.client.files_list_folder_continue(page.cursor)
 
-        selected = set()
-        for path in sorted((folders - keep) | removed_files, key=lambda p: (len(p.parts), str(p))):
-            if any(parent in selected for parent in path.parents):
-                continue
+        # No borrar cuando el inventario remoto no contiene ningún archivo activo:
+        # puede ser un conjunto de solicitudes parcial o una raíz equivocada.
+        # Se conserva toda carpeta, incluso si está vacía.
+        if not found_active:
+            log.warning("Dropbox GOES | limpieza bloqueada: sin coincidencias activas remotas")
+            return
+        for path in sorted(removed_files):
             self.client.files_delete_v2(path.as_posix())
-            self._directories = {key for key in self._directories
-                                 if not PurePosixPath(key.lower()).is_relative_to(path)}
-            selected.add(path)
             log.info("Dropbox GOES | retirado | %s", path)
-        log.info("Dropbox GOES | limpieza | rutas retiradas=%d", len(selected))
+        log.info("Dropbox GOES | limpieza | archivos retirados=%d", len(removed_files))
 
     def _upload(self, stream: BinaryIO, key: str, checksum: str):
         options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)

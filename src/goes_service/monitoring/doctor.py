@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import math
+import sqlite3
+import sys
 from dataclasses import dataclass
 from importlib import import_module
 from importlib.util import find_spec
 from shutil import which
-import sqlite3
-import sys
 
 from goes_service.core.config import Settings
 from goes_service.products.common.output_paths import latest_images_by_series
@@ -132,30 +133,46 @@ def _check_provider(settings: Settings) -> list[Check]:
 
 def _check_processing(settings: Settings) -> list[Check]:
     sheets = settings.section("google_sheets")
+    checks = []
     if not sheets.get("enabled"):
-        return [Check("google_sheets", True, "desactivado; solicitudes locales de manifiesto")]
-
-    checks = [
-        Check("google_sheets:spreadsheet_id", bool(str(sheets.get("spreadsheet_id") or "").strip()), "ID de hoja"),
-    ]
-    value = sheets.get("credentials_file")
-    credentials = settings.resolve_path(value) if value else None
-    checks.append(Check(
-        "google_sheets:credentials",
-        bool(credentials and credentials.is_file()),
-        str(credentials) if credentials else "ruta de credenciales pendiente",
-    ))
+        checks.append(Check("google_sheets", True, "desactivado; solicitudes locales de manifiesto"))
+    else:
+        checks.append(Check(
+            "google_sheets:spreadsheet_id",
+            bool(str(sheets.get("spreadsheet_id") or "").strip()),
+            "ID de hoja",
+        ))
+        value = sheets.get("credentials_file")
+        credentials = settings.resolve_path(value) if value else None
+        checks.append(Check(
+            "google_sheets:credentials",
+            bool(credentials and credentials.is_file()),
+            str(credentials) if credentials else "ruta de credenciales pendiente",
+        ))
 
     products = settings.section("products")
     science = {"truecolor", "single_channel", "bands", "band09_alt", "simple_water_vapor"}
     if any(products.get(name, {}).get("enabled") for name in science):
-        for module in ("numpy", "scipy", "matplotlib", "PIL", "netCDF4", "cartopy", "pyorbital", "pyspectral"):
+        for module in ("numpy", "scipy", "matplotlib", "PIL", "netCDF4",
+                       "pyproj", "cartopy", "pyorbital", "pyspectral"):
             try:
                 import_module(module)
             except (ImportError, OSError) as exc:
                 checks.append(Check(f"dependency:{module}", False, str(exc)))
             else:
                 checks.append(Check(f"dependency:{module}", True, "disponible"))
+        try:
+            from goes_service.products.common.remap import AbiProjection, _transformer
+
+            navigation = AbiProjection("G19", -75., 6378137., 6356752.31414,
+                                       35786023., -1., 1., 1., -1.)
+            x, y = _transformer(navigation).transform(-75., 0.)
+            if abs(x) > 1e-6 or abs(y) > 1e-6 or not math.isfinite(x + y):
+                raise ValueError("PROJ no devuelve el centro de navegación esperado")
+        except Exception as exc:
+            checks.append(Check("science:abi-remap", False, str(exc)))
+        else:
+            checks.append(Check("science:abi-remap", True, "PROJ ABI operativo, sin GDAL"))
     return checks
 
 
