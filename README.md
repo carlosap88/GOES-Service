@@ -4,6 +4,8 @@ Servicio de la DIRMA para descargar datos NOAA GOES-19, detectar escaneos ABI co
 
 ## Instalación local
 
+Consulte el [manual Linux y formato de Google Sheets](docs/LINUX_AND_SHEETS.md) y la [matriz de validación del catálogo](docs/CATALOG_VALIDATION_2027-01-02.md).
+
 Use Python de 64 bits y Git. La matriz de instalación cubre Python 3.11 y 3.12. Ejecute los comandos desde la raíz del repositorio. Los instaladores crean `.venv` y preparan las dependencias NOAA, científicas y de pruebas.
 
 ### Linux
