@@ -30,3 +30,16 @@ def test_existing_empty_lock_file_is_reusable_when_not_locked(tmp_path):
 
     with ProcessLock(path):
         assert path.exists()
+
+
+def test_cli_reports_lock_contention_without_traceback(monkeypatch, capsys):
+    from goes_service import cli
+
+    def busy(_argv):
+        raise LockError("Servicio ocupado; otro proceso mantiene el bloqueo.")
+
+    monkeypatch.setattr(cli, "_main", busy)
+    assert cli.main(["run"]) == 2
+    output = capsys.readouterr()
+    assert "Servicio ocupado" in output.out
+    assert "Traceback" not in output.out + output.err

@@ -84,3 +84,26 @@ def test_quicklook_output_uses_the_same_naming_convention(tmp_path):
     base = root / "G19" / "PERU" / "Bands_C01"
     assert result.product == "goes_bands@peru"
     assert result.outputs == (base / "G19_BANDS_C01_20261204T0010Z.png", base / "G19_BANDS_C01_latest.png")
+
+
+@pytest.mark.parametrize(
+    "layout, folders",
+    [
+        ("standard", ("GOES19", "PERU", "GOES_CH13")),
+        ("standard", ("G19", "Lima", "B13")),
+        ("dirma", ("PERU", "GOES19", "GOES_CH13")),
+    ],
+)
+def test_mixed_layout_never_swaps_satellite_and_domain(tmp_path, layout, folders):
+    root = tmp_path / "output"
+    archive = root.joinpath(*folders, "G19_CH13_20261230T1600Z.png")
+    archive.parent.mkdir(parents=True)
+    Image.new("RGB", (8, 8)).save(archive)
+    publisher = FilesystemPublisher(
+        tmp_path / "published", root, source_layout=layout, flat_latest=True
+    )
+    domain = "LIMA" if "Lima" in folders else "PERU"
+    item, = publisher.latest_publications([archive])
+    assert item.series.parts == (domain, "GOES19", "GOES_CH13")
+    assert item.image.name == f"G19_CH13_{domain}_latest.png"
+    assert publisher.publish([archive]) == [item.image]

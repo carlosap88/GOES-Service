@@ -7,6 +7,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 LEGENDS = {
+    "dmw": (("#f34e57", "Alto: ≤400 hPa"), ("#38dff8", "Medio: >400–700 hPa"),
+            ("#ffe357", "Bajo: >700 hPa"), ("#142330", "Sin vector válido / no muestreado")),
+    "cloud_top_phase": (
+        ("#000000", "Cielo despejado"), ("#00ffff", "Agua líquida cálida"),
+        ("#00ff00", "Agua superenfriada"), ("#008000", "Fase mixta"),
+        ("#ff0000", "Hielo"), ("#ffffff", "Fase indeterminada"),
+        ("#ff00ff", "Sin datos / DQF"),
+    ),
     "airmass": (
         ("#a52815", "Chorro / VP / aire seco en altura"), ("#252071", "Masa de aire frío"),
         ("#4c762e", "Masa de aire cálido"), ("#706938", "Aire cálido menos húmedo"),

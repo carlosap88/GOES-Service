@@ -35,6 +35,7 @@ class DownloadConfig:
     netcdf_retention_enabled: bool = True
     netcdf_max_age_hours: int | None = None
     metadata_only: bool = False
+    glm_gridding_script: Path | None = None
 
     @property
     def max_age_minutes(self) -> int:

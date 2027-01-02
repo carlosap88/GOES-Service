@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from goes_service.core.time import utcnow
 from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
+from goes_service.download.auxiliary import INDEPENDENT_LEVEL2
+from goes_service.products.cira_catalog import CIRA_PRODUCTS, CIRA_STREAMS
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.monitoring.freshness import image_freshness, log_freshness
 from goes_service.products.common.output_paths import is_latest_image
@@ -25,10 +29,14 @@ log = logging.getLogger(__name__)
 
 _BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 
+INDEPENDENT_STREAMS = {**INDEPENDENT_LEVEL2, **{name: d.stream for name, d in CIRA_PRODUCTS.items()}}
+
 _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
+    **{f"GOES_{name.upper()}": {"product_name": name, "plugin_name": name} for name in INDEPENDENT_STREAMS},
     "GOES_MANIFEST": {"product_name": "manifest", "plugin_name": "manifest"},
     "GOES_RGB_DIA_NOCHE_DIRMA": {"product_name": "rgb_day_night", "plugin_name": "rgb_day_night"},
     "GOES_GEOCOLOR_CIRA": {"product_name": "geocolor_cira", "plugin_name": "geocolor_cira"},
+    "GOES_CLOUD_TOP_PHASE": {"product_name": "cloud_top_phase", "plugin_name": "cloud_top_phase"},
     "GOES_TRUECOLOR": {"product_name": "truecolor", "plugin_name": "truecolor"},
     "GOES_SIMPLE_WATER_VAPOR": {
         "product_name": "simple_water_vapor",
@@ -42,14 +50,47 @@ _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
 }
 
 
+def execution_stream(execution: dict[str, Any]) -> str | None:
+    """None representa las entradas ABI existentes; ACTP tiene su propia cola."""
+    return INDEPENDENT_STREAMS.get(execution.get("plugin_name"))
+
+
+def required_level2_products(executions) -> tuple[str, ...]:
+    return tuple(sorted({stream for item in executions if (stream := execution_stream(item)) in INDEPENDENT_LEVEL2.values()}))
+
+def required_cira_products(executions):
+    return tuple(sorted({stream for item in executions if (stream := execution_stream(item)) in CIRA_STREAMS}))
+
+
+def _stream_groups(executions):
+    groups: dict[str | None, list] = {}
+    for item in executions:
+        groups.setdefault(execution_stream(item), []).append(item)
+    return groups
+
+
+def _scan_stream(scan: Scan) -> str | None:
+    return scan.product if scan.product in INDEPENDENT_STREAMS.values() else None
+
+
 class DiscoveryService:
     def __init__(self, discovery, repo: ScanRepository, markers: MarkerStore) -> None:
         self.discovery = discovery
         self.repo = repo
         self.markers = markers
 
-    def execute(self, *, persist: bool = True, channels=None) -> list[Scan]:
-        scans = list(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
+    def execute(
+        self, *, persist: bool = True, channels=None,
+        level2_products: tuple[str, ...] = (), include_abi: bool = True,
+        cira_products: tuple[str, ...] = (),
+    ) -> list[Scan]:
+        scans = []
+        if include_abi:
+            scans.extend(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
+        if level2_products:
+            scans.extend(self.discovery.discover_level2(level2_products))
+        if cira_products:
+            scans.extend(self.discovery.discover_cira(cira_products))
         if persist:
             for scan in scans:
                 state = self.repo.upsert(scan).upper()
@@ -79,7 +120,7 @@ class ProcessingService:
         self.registry = registry
         self.products = {
             name: {"enabled": True}
-            for name in ("geocolor_cira", "rgb_day_night", *RGB_RECIPES)
+            for name in ("geocolor_cira", "rgb_day_night", *INDEPENDENT_STREAMS, *RGB_RECIPES)
         }
         self.products.update(products)
         self.markers = markers
@@ -90,6 +131,7 @@ class ProcessingService:
         self.max_image_age_minutes = max_image_age_minutes
         self.output_layout = output_layout
         self.media_factory = media_factory
+        self.cleanup_snapshot_valid = False
 
     @staticmethod
     def _missing_input(scan: Scan) -> Path | None:
@@ -154,7 +196,7 @@ class ProcessingService:
             "external_id": external_id,
             "product_name": alias["product_name"],
             "plugin_name": alias["plugin_name"],
-            "overrides": {"product_id": external_id},
+            "overrides": {"product_id": CIRA_PRODUCTS[alias["plugin_name"]].output_id if alias["plugin_name"] in CIRA_PRODUCTS else external_id},
         }
 
     def _executions(self, domain: str | None = None) -> list[dict[str, Any]]:
@@ -197,7 +239,8 @@ class ProcessingService:
                 continue
             if (
                 str(request_domain.get("projection", "")).strip().upper() == "ABI"
-                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira"}
+                and (plugin_name in {"fog_low_stratus", "dmw", "cloud_lwp"} or
+                     plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira", *INDEPENDENT_STREAMS})
             ):
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: "
@@ -237,6 +280,10 @@ class ProcessingService:
             target is None and len(executions) == eligible
             and self.request_service.snapshot_valid_for_cleanup is True
         )
+        if self.cleanup_snapshot_valid:
+            log.info("Inventario GOES válido: %d ejecuciones activas.", len(executions))
+        elif target is None and eligible != len(executions):
+            log.warning("Inventario GOES incompleto: limpieza remota bloqueada.")
         if target and not executions:
             raise ValueError(f"No hay productos activos para el dominio {domain!r}.")
         return executions
@@ -246,8 +293,8 @@ class ProcessingService:
         for item in executions:
             plugin = item["plugin_name"]
             config = self.products[item["product_name"]] | item["overrides"]
-            if plugin == "geocolor_cira":
-                continue  # Uses CIRA tiles and only needs the NOAA scan timestamp.
+            if plugin == "geocolor_cira" or execution_stream(item) is not None:
+                continue  # CIRA usa teselas; ACTP tiene datos y tiempos propios.
             if plugin == "single_channel":
                 required = (config["channel"],)
             elif plugin == "band09_alt":
@@ -278,10 +325,50 @@ class ProcessingService:
     def freshness(self, executions=None) -> dict:
         if executions is None:
             executions = self._executions()
-        return image_freshness(
+        report = image_freshness(
             (item["run_name"] for item in executions if item["plugin_name"] != "manifest"),
             self.run_repo, self.publisher, self.max_image_age_minutes,
+            limits={item["run_name"]: self._freshness_limit(item["run_name"]) for item in executions},
         )
+        if self.request_service.inventory_snapshot_valid is not None:
+            report["inventory_valid"] = self.cleanup_snapshot_valid
+            report["ok"] = report["ok"] and self.cleanup_snapshot_valid
+        return report
+
+    def _freshness_limit(self, name: str = "") -> int:
+        # Full Disk DMW is hourly, unlike ABI radiometric imagery.
+        if name.split("@", 1)[0].lower() == "goes_dmw":
+            override = self.products.get("dmw", {}).get("max_image_age_minutes")
+            if type(override) is int and override > 0:
+                return override
+            return max(90, self.max_image_age_minutes)
+        return self.max_image_age_minutes
+
+    def _is_fresh_observation(self, observed_at: datetime | str | None, name: str = "") -> bool:
+        """Solo una observación fechada y vigente puede publicarse como latest."""
+        if observed_at is None:
+            return False
+        try:
+            observed = (
+                datetime.fromisoformat(observed_at) if isinstance(observed_at, str)
+                else observed_at
+            )
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
+            age = (utcnow() - observed).total_seconds() / 60
+        except (AttributeError, TypeError, ValueError):
+            return False
+        return 0 <= age <= self._freshness_limit(name)
+
+    def _current_success(self, name: str):
+        success = self.run_repo.latest_success(name)
+        if success and not self._is_fresh_observation(success["observed_at"], name):
+            log.warning(
+                "Publicación vigente omitida | producto=%s | observación=%s | límite=%d min",
+                name, success["observed_at"], self._freshness_limit(name),
+            )
+            return None
+        return success
 
     def restore_publication(self, executions=None) -> tuple[int, int]:
         """Republish recent successful outputs without recalculating products."""
@@ -295,7 +382,7 @@ class ProcessingService:
             item["run_name"] for item in executions if item["plugin_name"] != "manifest"
         )
         for name in names:
-            success = self.run_repo.latest_success(name)
+            success = self._current_success(name)
             if not success:
                 continue
             paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
@@ -375,7 +462,7 @@ class ProcessingService:
                 for product in products:
                     key = (domain, product.removeprefix("GOES_"))
                     active[key] = active.get(key, False) or item["request"].get("animation_frames", 10) > 0
-            media.publisher.prune_inactive(active)
+            media.publisher.prune_inactive(active, snapshot_valid=True)
         except Exception:
             log.exception("GOES | no se pudo completar la limpieza de Dropbox; continúa el ciclo.")
 
@@ -388,18 +475,27 @@ class ProcessingService:
         executions = self._executions()
         media.animation_frames = self._animation_frames(executions)
         media.ensure_structure()
-        if not self.publisher.flat_latest:
-            return media.reconcile(set(media.animation_frames), set())
         self.restore_publication(executions)
         items = {}
+        images: set[Path] = set()
         for execution in executions:
-            success = self.run_repo.latest_success(execution["run_name"])
+            success = self._current_success(execution["run_name"])
             if not success:
                 continue
             paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
-            for item in self.publisher.latest_publications(paths):
-                items[item.image] = item
-        return media.publish_flat(items.values())
+            if self.publisher.flat_latest:
+                for item in self.publisher.latest_publications(paths):
+                    items[item.image] = item
+            else:
+                images.update(
+                    self.publisher.destination_for(path) for path in paths
+                    if is_latest_image(path)
+                )
+        if self.publisher.flat_latest and items:
+            return media.publish_flat(items.values())
+        if images:
+            return media.publish(images)
+        return {"series": 0, "images": 0, "animations": 0, "unchanged": 0, "errors": 0}
 
     def preview(
         self, scans: list[Scan], limit: int = 100, *, domain: str | None = None, executions=None,
@@ -407,8 +503,14 @@ class ProcessingService:
         results: list[ProductResult] = []
         if executions is None:
             executions = self._executions(domain)
-        for scan in scans[:limit]:
-            for execution in executions:
+        grouped = _stream_groups(executions)
+        counts: dict[str | None, int] = {}
+        for scan in scans:
+            stream = _scan_stream(scan)
+            if stream not in grouped or counts.get(stream, 0) >= limit:
+                continue
+            counts[stream] = counts.get(stream, 0) + 1
+            for execution in grouped[stream]:
                 run_name = execution["run_name"]
                 if not self.run_repo.is_pending(scan.scan_id, run_name, self.max_attempts):
                     continue
@@ -461,15 +563,20 @@ class ProcessingService:
             reopened = self.run_repo.requeue_missing_outputs(available_scan_ids, run_names)
             if reopened:
                 log.info("Se regenerarán %d productos con salidas faltantes o vacías.", reopened)
-        rows = self.scan_repo.pending_for_products(
-            run_names,
-            max_attempts=self.max_attempts,
-            limit=limit,
-            available_scan_ids=available_scan_ids,
-            newest_first=newest_first,
-        )
+        # Cada flujo recibe su propio límite de escaneos pendientes. Un ACTP
+        # retrasado no bloquea el L1b, ni el L1b más reciente oculta un ACTP listo.
+        planned = []
+        for stream, group in _stream_groups(executions).items():
+            group_names = [item["run_name"] for item in group]
+            rows = self.scan_repo.pending_for_products(
+                group_names, max_attempts=self.max_attempts, limit=limit,
+                available_scan_ids=available_scan_ids, newest_first=newest_first,
+                input_product=stream,
+                exclude_input_products=tuple(INDEPENDENT_STREAMS.values()) if stream is None else (),
+            )
+            planned.extend((row, group, group_names) for row in rows)
 
-        for row in rows:
+        for row, group, group_names in planned:
             scan = self.scan_repo.scan_from_row(row)
             missing = self._missing_input(scan)
             if missing is not None:
@@ -479,7 +586,7 @@ class ProcessingService:
             self.markers.set(scan.scan_id, "PROCESSING")
             failed = False
 
-            for execution in executions:
+            for execution in group:
                 request = execution["request"]
                 external_id = execution["external_id"]
                 product_name = execution["product_name"]
@@ -490,6 +597,7 @@ class ProcessingService:
                     continue
 
                 domain = request["domain"]
+                publish_scan = publish and self._is_fresh_observation(scan.observed_at, run_name)
                 local = dict(self.products[product_name])
                 local.update(execution["overrides"])
                 local.update(
@@ -498,7 +606,7 @@ class ProcessingService:
                         "_product_id": external_id,
                         "_request_id": request.get("request_id", ""),
                         "_output_layout": self.output_layout,
-                        "_write_latest": publish and not (self.publisher and self.publisher.flat_latest),
+                        "_write_latest": publish_scan and not (self.publisher and self.publisher.flat_latest),
                         "_domain": domain,
                         "domain": domain,
                     }
@@ -524,11 +632,13 @@ class ProcessingService:
                                  domain.get("id", ""), external_id, execution["label_layer"])
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
-                    if publish and self.publisher and result.status == RunStatus.SUCCEEDED:
+                    # Un render largo puede superar el límite mientras se procesa.
+                    publish_scan = publish_scan and self._is_fresh_observation(scan.observed_at, run_name)
+                    if publish_scan and self.publisher and result.status == RunStatus.SUCCEEDED:
                         self.publisher.publish(result.outputs)
                     self.run_repo.save(result)
                     results.append(result)
-                    if result.status == RunStatus.SUCCEEDED:
+                    if result.status == RunStatus.SUCCEEDED and publish_scan:
                         self._publish_media(media, result.outputs, attempted_media)
                     log.info(
                         "Producto %s completado en %.2f s.",
@@ -585,7 +695,7 @@ class ProcessingService:
 
             if missing is not None:
                 continue
-            if failed or self.run_repo.has_failed(scan.scan_id, run_names):
+            if failed or self.run_repo.has_failed(scan.scan_id, group_names):
                 self.scan_repo.set_status(
                     scan.scan_id,
                     ScanStatus.ERROR,
@@ -601,15 +711,11 @@ class ProcessingService:
             self.restore_publication(executions)
         if media is not None:
             for run_name in dict.fromkeys(run_names):
-                success = self.run_repo.latest_success(run_name)
+                success = self._current_success(run_name)
                 if success:
                     paths = [Path(path) for path in json.loads(success["outputs_json"] or "[]")]
                     self._publish_media(media, paths, attempted_media, retry=True)
-            active_media = set(media.animation_frames)
-            if self.publisher and not self.publisher.flat_latest:
-                try:
-                    media.reconcile(active_media, attempted_media)
-                except Exception:
-                    log.exception("Falló la recuperación de publicaciones desde el espejo local.")
+            # No recorrer aliases sueltos del espejo: solo la BD aporta una
+            # observación verificable para decidir si pueden republicarse.
         log_freshness(self.freshness(executions))
         return results

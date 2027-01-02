@@ -40,3 +40,15 @@ jobs:
           "$python" -m goes_service --config config/settings.example.yaml doctor
           "$python" -m goes_service --config config/settings.example.yaml run --dry-run --skip-download
           "$python" -m pytest -q
+
+      - name: Verify packaged ABI remapper (non-editable installation)
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python=.venv/Scripts/python.exe
+          else
+            python=.venv/bin/python
+          fi
+          "$python" -m pip install --force-reinstall --no-deps .
+          "$python" -I -c "from pathlib import Path; from goes_service.products.common import remap; assert 'site-packages' in Path(remap.__file__).parts"
+          "$python" -I -m pytest -q -o pythonpath="" tests/unit/test_critical_remap.py

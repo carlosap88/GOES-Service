@@ -196,6 +196,14 @@ def _run_cleanup(s, args, lock):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except LockError as exc:
+        console.print(str(exc), markup=False)
+        return 2
+
+
+def _main(argv=None):
     args = parser().parse_args(argv)
     if args.command == "version":
         console.print(__version__)
@@ -219,7 +227,11 @@ def main(argv=None):
         return 0 if all(item.ok for item in checks) else 2
     if args.command == "products":
         print_banner("products")
-        for name, cfg in s.section("products").items():
+        catalog = dict(s.section("products"))
+        from goes_service.application.services import INDEPENDENT_STREAMS
+        for name in INDEPENDENT_STREAMS:
+            catalog.setdefault(name, {"enabled": True, "plugin": name})
+        for name, cfg in catalog.items():
             enabled = bool(cfg.get("enabled"))
             marker = "[bold green]●[/bold green]" if enabled else "[dim]○[/dim]"
             state = "enabled" if enabled else "disabled"
@@ -311,6 +323,9 @@ def main(argv=None):
                     skip_download=args.skip_download,
                     at=args.at, domain=args.domain,
                 )
+            except KeyboardInterrupt:
+                console.print("[yellow]Ciclo GOES cancelado.[/yellow]")
+                return 130
             except ValueError as exc:
                 console.print(str(exc), markup=False)
                 return 2
@@ -323,14 +338,26 @@ def main(argv=None):
             return print_processing_summary(results, time.monotonic() - started)
         discovery_options = {}
         processing_options = {}
-        if args.command in {"discover", "process"} and isinstance(c.provider, NativeDownloadProvider):
+        if args.command in {"discover", "process"}:
+            from goes_service.application.services import execution_stream, required_level2_products, required_cira_products
+
             executions = c.processing_service._executions()
             if not executions:
                 console.print("No hay solicitudes GOES activas.")
                 return 0
-            discovery_options["channels"] = c.processing_service.required_download_channels(
-                executions, c.provider.config.channels,
-            )
+            if isinstance(c.provider, NativeDownloadProvider):
+                discovery_options["channels"] = c.processing_service.required_download_channels(
+                    executions, c.provider.config.channels,
+                )
+            level2 = required_level2_products(executions)
+            cira = required_cira_products(executions)
+            if cira:
+                discovery_options["cira_products"] = cira
+            if level2 or cira:
+                discovery_options.update(
+                    level2_products=level2,
+                    include_abi=not all(execution_stream(item) is not None for item in executions),
+                )
             processing_options["executions"] = executions
         if args.command == "discover":
             print_banner("discover")
@@ -345,7 +372,7 @@ def main(argv=None):
             started = time.monotonic()
             if not args.dry_run:
                 c.processing_service.recover()
-            available = c.discovery_service.execute(persist=False, **discovery_options)
+            available = c.discovery_service.execute(persist=not args.dry_run, **discovery_options)
             results = c.processing_service.execute(
                 dry_run=args.dry_run, limit=limit,
                 available_scan_ids=[scan.scan_id for scan in available],

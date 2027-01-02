@@ -21,6 +21,8 @@ provider:
   type: native_noaa
   product: ABI-L1b-RadF
   input_product: ABI-L1b-RadF
+  # Opcional para FED: ruta absoluta al ejecutable instalado CSPP Geo v1.1.
+  # glm_gridding_script: /opt/cspp-geo-gglm/bin/cspp-geo-gglm.sh
   satellites:
     - code: G19
       name: GOES-19
@@ -41,6 +43,38 @@ workflow:
   marker_mode: true
 
 products:
+  # La solicitud se activa/desactiva desde AppSheet; FED requiere CSPP o grillas externas.
+  fog_low_stratus:
+    enabled: true
+    plugin: fog_low_stratus
+    resolution: 2.0
+    show_boundaries: true
+  dmw:
+    enabled: true
+    plugin: dmw
+    resolution: 10.0
+    max_image_age_minutes: 90
+    show_boundaries: true
+  cloud_lwp:
+    enabled: true
+    plugin: cloud_lwp
+    resolution: 2.0
+    show_boundaries: true
+  glm_fed:
+    enabled: true
+    plugin: glm_fed
+    resolution: 2.0
+    show_boundaries: true
+
+  # ACTP solicita ABI-L2-ACTPF automáticamente cuando se activa en AppSheet.
+  cloud_top_phase:
+    enabled: true
+    plugin: cloud_top_phase
+    resolution: 2.0
+    show_boundaries: true
+    boundary_level: automatic
+    boundary_country: peru
+
   manifest:
     enabled: true
     plugin: manifest
@@ -119,6 +153,8 @@ publishers:
     enabled: false
     credentials_file: secrets/dropbox.credentials.json
     folder: "/Dirma_Products/GOES Service"
+    prune_inactive: false
+    allow_delete_inactive: false
 
 animation:
   ffmpeg: ffmpeg

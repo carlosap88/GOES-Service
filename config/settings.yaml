@@ -107,6 +107,15 @@ workflow:
 # =============================================================================
 
 products:
+  # ACTP solicita ABI-L2-ACTPF automáticamente cuando se activa en AppSheet.
+  cloud_top_phase:
+    enabled: true
+    plugin: cloud_top_phase
+    resolution: 2.0
+    show_boundaries: true
+    boundary_level: automatic
+    boundary_country: peru
+
   # ---------------------------------------------------------------------------
   # Manifiesto técnico del escaneo
   # ---------------------------------------------------------------------------
@@ -250,7 +259,9 @@ publishers:
 
   dropbox:
     enabled: true
-    prune_inactive: true
+    # La limpieza destructiva requiere habilitar explícitamente ambos valores.
+    prune_inactive: false
+    allow_delete_inactive: false
     image_format: webp
     credentials_file: "secrets/dropbox.credentials.json"
     folder: "/Dirma_Products/GOES Service"

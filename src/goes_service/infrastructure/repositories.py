@@ -113,6 +113,8 @@ class ScanRepository:
         limit: int = 100,
         available_scan_ids: list[str] | None = None,
         newest_first: bool = False,
+        input_product: str | None = None,
+        exclude_input_products: tuple[str, ...] = (),
     ):
         """Devuelve escaneos con al menos un producto realmente pendiente.
 
@@ -139,6 +141,8 @@ class ScanRepository:
             FROM scans
             WHERE scans.status IN ('ready', 'error', 'done')
               AND (? IS NULL OR scans.scan_id IN (SELECT value FROM json_each(?)))
+              AND (? IS NULL OR scans.product = ?)
+              AND scans.product NOT IN (SELECT value FROM json_each(?))
               AND EXISTS (
                   SELECT 1
                   FROM json_each(?) AS enabled_products
@@ -157,7 +161,9 @@ class ScanRepository:
             LIMIT ?
         """
 
-        parameters = [available, available, json.dumps(products), max_attempts, effective_limit]
+        parameters = [available, available, input_product, input_product,
+                      json.dumps(exclude_input_products), json.dumps(products),
+                      max_attempts, effective_limit]
         with self.db.connect() as connection:
             return connection.execute(query, parameters).fetchall()
 

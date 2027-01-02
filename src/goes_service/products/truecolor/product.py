@@ -121,8 +121,11 @@ def _domain(config: Mapping[str, Any]) -> list[float]:
 def _atomic_save(path: Path, image: Image.Image) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".part")
-    image.save(temporary, format="PNG", optimize=True, dpi=(300, 300))
-    temporary.replace(path)
+    try:
+        image.save(temporary, format="PNG", optimize=True, dpi=(300, 300))
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class TrueColorProduct(BaseProduct):
@@ -133,6 +136,7 @@ class TrueColorProduct(BaseProduct):
     title = "RGB TRUE COLOR"
     required_channels = (1, 2, 3)
     reference_channel = 2
+    nodata_color = (0, 0, 0)
 
     def __init__(
         self,
@@ -203,8 +207,11 @@ class TrueColorProduct(BaseProduct):
         data = np.asarray(rgb, dtype=np.float32)
         if data.ndim != 3 or data.shape[2] != 3:
             raise ValueError(f"{self.title} produjo una matriz inválida: {data.shape}")
-        data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=0.0)
-        pixels = np.rint(np.clip(data, 0.0, 1.0) * 255.0).astype(np.uint8)
+        valid = np.isfinite(data).all(axis=-1)
+        if not valid.any():
+            raise ValueError(f"{self.title}: no hay píxeles observados válidos en el dominio.")
+        pixels = np.rint(np.clip(np.where(valid[..., None], data, 0.0), 0.0, 1.0) * 255.0).astype(np.uint8)
+        pixels[~valid] = self.nodata_color
         image = Image.fromarray(pixels, mode="RGB")
         image = apply_boundaries(image, domain, self.project_root, config)
         image = add_product_header(image, scan, self.title, source_id)

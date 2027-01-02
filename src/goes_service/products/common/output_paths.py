@@ -16,6 +16,7 @@ _RGB_DAY_NIGHT = "GOES_RGB_DIA_NOCHE_DIRMA"
 _PRODUCTS = {
     "GOES_TRUECOLOR": "TrueColor",
     "GOES_GEOCOLOR_CIRA": "GeoColor_CIRA",
+    "GOES_CLOUD_TOP_PHASE": "Cloud_Top_Phase",
     _RGB_DAY_NIGHT: "RGB_Dia_Noche_DIRMA",
     "GOES_SIMPLE_WATER_VAPOR": "Simple_Water_Vapor",
     "GOES_BANDS": "Bands",

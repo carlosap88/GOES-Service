@@ -1,6 +1,7 @@
 provider:
   type: native_noaa
   product: ABI-L1b-RadF
+  # glm_gridding_script: /opt/cspp-geo-gglm/bin/cspp-geo-gglm.sh
 
   satellites:
     - name: GOES-19

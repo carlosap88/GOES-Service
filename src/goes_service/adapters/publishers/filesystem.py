@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -49,8 +50,22 @@ class FilesystemPublisher:
             return Path(source.name)
         source = source.resolve()
         if self.legacy_source_root and source.is_relative_to(self.legacy_source_root):
-            return source.relative_to(self.legacy_source_root)
-        relative = source.relative_to(self.source_root)
+            relative = source.relative_to(self.legacy_source_root)
+        else:
+            relative = source.relative_to(self.source_root)
+        # Un mismo disco puede contener archivos de ambos layouts, incluso si
+        # la configuración local se conserva de una versión anterior.
+        if len(relative.parts) >= 4:
+            first, second = relative.parts[:2]
+            pattern = r"(?:G|GOES[-_]?)\d{2}"
+            satellite_first = re.fullmatch(pattern, first, re.IGNORECASE) is not None
+            satellite_second = re.fullmatch(pattern, second, re.IGNORECASE) is not None
+            if satellite_first and satellite_second:
+                raise ValueError(f"Ruta de publicación con dominio y satélite ambiguos: {relative}")
+            if satellite_first:
+                return publication_relative_path(relative)
+            if satellite_second:
+                return relative
         if self.source_layout == "dirma":
             return publication_relative_path(relative)
         return relative

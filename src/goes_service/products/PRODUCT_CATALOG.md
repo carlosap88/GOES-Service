@@ -4,7 +4,9 @@
 
 - `GOES_CH01` a `GOES_CH16` y `GOES_CH09_ALT` para el realce alternativo de B09.
 - `GOES_TRUECOLOR`, `GOES_RGB_DIA_NOCHE_DIRMA` y `GOES_SIMPLE_WATER_VAPOR`, calculados con datos ABI.
+- [Método RGB Día/Noche DIRMA](../../../docs/GEOCOLOR_DIRMA.md): aproximación local al GeoColor con respaldo monocanal y magenta S/D.
 - `GOES_GEOCOLOR_CIRA`, imagen oficial reproyectada desde las teselas de CIRA SLIDER.
+- `GOES_CLOUD_TOP_PHASE`: fase del tope nuboso NOAA, día y noche, desde ABI-L2-ACTPF; [guía ACTP](../../../docs/CLOUD_TOP_PHASE.md).
 - `GOES_BANDS` y `GOES_MANIFEST`, vistas rápidas y manifiesto técnico.
 
 ## RGB generados a partir de NetCDF ABI
@@ -35,7 +37,7 @@ Topes convectivos tropicales sigue la [receta GOES-ABI de CIRA/RAMSDIS](https://
 
 ## Entradas NOAA para GLM y ABI Level 2
 
-El proveedor NOAA nativo de GOES-19 consulta estas fuentes en cada ciclo. Descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos archivos es de hasta 24 horas si está habilitada la limpieza NetCDF. `provider.level2_enabled: false` desactiva la descarga adicional.
+El proveedor NOAA nativo de GOES-19 consulta estas fuentes en cada ciclo. Descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos archivos es de hasta 24 horas si está habilitada la limpieza NetCDF. `provider.level2_enabled: false` desactiva la descarga adicional en segundo plano, pero no la adquisición de ACTP solicitada por un producto activo.
 
 | Entrada NetCDF | Datos |
 | --- | --- |
@@ -60,3 +62,11 @@ Consulte el [inventario de NOAA](https://github.com/NOAA-Big-Data-Program/nodd-d
 | Variantes adicionales ABI | Completar las variantes Geo/DEBRA, ProxyVis, realces de ventana dividida y los demás RGB reservados según su receta o fuente oficial. |
 
 La validación en producción requiere comparar escenas reales de GOES-19 con referencias del mismo escaneo y dominio.
+
+## Ampliación del catálogo
+
+Consulte [CATALOG_EXPANSION](../../../docs/CATALOG_EXPANSION.md) para los 17 productos CIRA y los flujos ACHA/TPW, sus fuentes y sus límites.
+
+### Cloud Top Height: escala DIRMA
+
+ACHA HT (altura geopotencial en metros), convertida a pies. Etiquetas FL equivalentes, no altitud de presión. Paletas Greens (FL010–100), Oranges (FL110–250), Blues (FL260–600). 51 límites superiores de clase: cada 10 hasta 410, cada 20 desde 430 hasta 590 y 600. Valores superiores saturados en FL600+. Leyenda vertical; gris para datos inválidos. DQF original conservado. Los intervalos gráficos son equidistantes para legibilidad. Requiere las dependencias existentes, sin paquetes nuevos.

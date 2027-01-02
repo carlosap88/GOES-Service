@@ -13,6 +13,7 @@ from typing import BinaryIO
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
 from goes_service.core.image_names import image_prefix
+from goes_service.products.cira_catalog import CIRA_PRODUCTS
 from goes_service.products.common.output_paths import flat_latest_filename, latest_filename, legacy_latest_filenames
 
 log = logging.getLogger(__name__)
@@ -132,53 +133,71 @@ class DropboxPublisher:
                 raise ValueError(f"Dominio inválido para Dropbox: {domain!r}")
             self._ensure_directory(self.root / domain / "ANIMACIONES")
 
-    def prune_inactive(self, active: dict[tuple[str, str], bool]) -> None:
-        """Concilia exclusivamente la raíz GOES con productos activos y sus MP4."""
+    def prune_inactive(
+        self, active: dict[tuple[str, str], bool], *, snapshot_valid: bool = False,
+    ) -> None:
+        """Retira archivos GOES gestionados que no figuran en el inventario válido."""
+        if snapshot_valid is not True:
+            log.warning("Dropbox GOES | limpieza bloqueada: inventario no validado")
+            return
+        active = {
+            (domain.casefold(), product.casefold()): video
+            for (domain, product), video in active.items()
+        }
+        if any(
+            not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", domain)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", product)
+            or not isinstance(video, bool)
+            for (domain, product), video in active.items()
+        ):
+            raise ValueError("Inventario activo inválido para limpieza Dropbox")
         self.ensure_root()
         page = self.client.files_list_folder(self.root.as_posix(), recursive=True)
         root = PurePosixPath(self.root.as_posix().lower())
-        folders = set()
         removed_files = set()
-        keep = set()
-        active = {(domain.casefold(), product.casefold()): video
-                  for (domain, product), video in active.items()}
-        active_domains = {domain for domain, _ in active}
         while True:
             for entry in page.entries:
                 path = PurePosixPath(entry.path_lower)
-                if path == root or not path.is_relative_to(root):
+                if path == root or not path.is_relative_to(root) or ".." in path.parts:
                     raise ValueError(f"Ruta fuera de la carpeta GOES: {path}")
-                parts = path.relative_to(root).parts
-                domain = parts[0]
-                if isinstance(entry, files.FolderMetadata):
-                    folders.add(path)
-                    if len(parts) == 1 and domain in active_domains:
-                        keep.add(path)
-                    continue
                 if not isinstance(entry, files.FileMetadata):
                     continue
-                image = re.fullmatch(r"g\d{2}_(.+)_latest\.(?:png|webp)", parts[-1])
-                video = re.fullmatch(rf"g\d{{2}}_(.+)_{re.escape(domain)}\.mp4", parts[-1])
-                if len(parts) == 2 and image and (domain, image[1]) in active:
-                    keep.update(path.parents)
-                elif len(parts) == 3 and parts[1] == "animaciones" and video and active.get((domain, video[1])):
-                    keep.update(path.parents)
-                else:
-                    removed_files.add(path)
+                parts = path.relative_to(root).parts
+                domain = parts[0]
+                if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", domain):
+                    continue
+                image = re.fullmatch(
+                    r"(?:g|goes)\d{2}_([a-z0-9][a-z0-9_-]*)_latest\.(?:png|webp)",
+                    parts[-1],
+                )
+                if image is None:
+                    # Nombre plano antiguo: PERU_CH13_GOES19_latest.png.
+                    image = re.fullmatch(
+                        rf"{re.escape(domain)}_([a-z0-9][a-z0-9_-]*)_(?:g|goes)\d{{2}}"
+                        r"_latest\.(?:png|webp)", parts[-1],
+                    )
+                video = re.fullmatch(
+                    rf"(?:g|goes)\d{{2}}_([a-z0-9][a-z0-9_-]*)_{re.escape(domain)}\.mp4",
+                    parts[-1],
+                )
+                if len(parts) == 2 and image:
+                    if (domain, image[1].removeprefix("goes_")) not in active:
+                        removed_files.add(path)
+                elif len(parts) == 3 and parts[1] == "animaciones" and video:
+                    if not active.get((domain, video[1].removeprefix("goes_")), False):
+                        removed_files.add(path)
             if not page.has_more:
                 break
             page = self.client.files_list_folder_continue(page.cursor)
 
-        selected = set()
-        for path in sorted((folders - keep) | removed_files, key=lambda p: (len(p.parts), str(p))):
-            if any(parent in selected for parent in path.parents):
-                continue
+        # Solo después de leer todas las páginas. No se borran carpetas,
+        # históricos, archivos ajenos ni rutas fuera de la raíz GOES.
+        # Un inventario válido puede estar vacío o no coincidir con ningún
+        # archivo remoto (p. ej. el último producto fue desactivado).
+        for path in sorted(removed_files):
             self.client.files_delete_v2(path.as_posix())
-            self._directories = {key for key in self._directories
-                                 if not PurePosixPath(key.lower()).is_relative_to(path)}
-            selected.add(path)
             log.info("Dropbox GOES | retirado | %s", path)
-        log.info("Dropbox GOES | limpieza | rutas retiradas=%d", len(selected))
+        log.info("Dropbox GOES | limpieza | archivos retirados=%d", len(removed_files))
 
     def _upload(self, stream: BinaryIO, key: str, checksum: str):
         options = dict(mode=files.WriteMode.overwrite, autorename=False, mute=True)
@@ -254,12 +273,19 @@ class DropboxPublisher:
                 raise ValueError(f"Archivo de publicación vacío: {source.name}")
             if is_image and self.image_format == "webp":
                 png_bytes = os.fstat(stream.fileno()).st_size
-                with self._encode_webp(stream, lossless=self.webp_lossless) as webp:
+                # ACTP es categórico: preservar la paleta científica sin cambiar
+                # la configuración de compresión de los demás productos.
+                lossless = self.webp_lossless or base_product.upper() in {
+                    "GOES_CLOUD_TOP_PHASE", "GOES_CLOUD_TOP_HEIGHT", "GOES_TPW",
+                    "GOES_CLOUD_LWP", "GOES_GLM_FED", "GOES_FOG_LOW_STRATUS", "GOES_DMW",
+                    *(d.output_id for d in CIRA_PRODUCTS.values()),
+                }
+                with self._encode_webp(stream, lossless=lossless) as webp:
                     webp_bytes = webp.getbuffer().nbytes
                     changed = self._publish_stream(webp, key)
                 if changed:
                     log.info("Dropbox GOES | WebP %s | PNG=%d B | WebP=%d B | ahorro=%.1f%% | %s",
-                             "sin pérdida" if self.webp_lossless else "con pérdida",
+                             "sin pérdida" if lossless else "con pérdida",
                              png_bytes, webp_bytes, 100 * (1 - webp_bytes / png_bytes), key)
             else:
                 changed = self._publish_stream(stream, key)
