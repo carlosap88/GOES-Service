@@ -30,7 +30,7 @@ CONFIG = {
         "turbo",
         1 / 0.3048,
         "ft",
-        66000,
+        60000,
     ),
     "tpw": ("TPW", "mm", "AGUA PRECIPITABLE TOTAL | NOAA TPW", "viridis", 1, "mm", 100),
     "fog_low_stratus": ("IFR_Fog_Prob", "%", "NIEBLA Y ESTRATOS BAJOS | PROB. IFR NOAA",
@@ -41,6 +41,15 @@ CONFIG = {
                   "turbo", 1, "g/m²", 1000),
 }
 NODATA = (60, 60, 60)
+HEIGHT_LEVELS = np.array([*range(10, 411, 10), *range(430, 591, 20), 600])
+HEIGHT_COLORS = np.vstack([colormaps[c](np.linspace(0.2, 0.9, n), bytes=True)[:, :3]
+                           for c, n in (("Greens", 10), ("Oranges", 15), ("Blues", 26))])
+
+
+def height_colors(feet):
+    indices = np.clip(np.searchsorted(HEIGHT_LEVELS * 100, feet, side="left"), 0, len(HEIGHT_LEVELS)-1)
+    return HEIGHT_COLORS[indices]
+
 
 
 def read_scalar(source, name, domain, resolution):
@@ -84,11 +93,36 @@ def colorize_scalar(data, name):
     array = colormaps[cmap](np.clip(np.where(valid, data * factor / maximum, 0), 0, 1), bytes=True)[
         ..., :3
     ]
+    if name == "cloud_top_height":
+        array = height_colors(np.where(valid, data * factor, 0))
     array[~valid] = NODATA
     return Image.fromarray(array)
 
 
+def add_height_legend(image):
+    font_size = max(12, min(26, image.width // 65))
+    font = ImageFont.truetype(str(Path(get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), font_size)
+    step = font_size + 5
+    panel = font_size * 15
+    height = max(image.height, step * 51 + 4 * step)
+    result = Image.new("RGB", (image.width + panel, height), "black")
+    result.paste(image, (0, 0))
+    draw = ImageDraw.Draw(result)
+    x = image.width + 10
+    draw.text((x, 4), "FL equiv. (HT)", font=font, fill="white")
+    for i, (level, color) in enumerate(zip(HEIGHT_LEVELS[::-1], HEIGHT_COLORS[::-1], strict=True)):
+        y = (i + 1) * step
+        draw.rectangle((x, y, x + 3 * font_size, y + step - 1), fill=tuple(map(int, color)))
+        draw.text((x + 3 * font_size + 8, y), f"FL{level:03d}" + ("+" if level == 600 else ""), font=font, fill="white")
+    y = 53 * step
+    draw.rectangle((x, y, x + font_size, y + font_size), fill=NODATA)
+    draw.text((x + font_size + 5, y), "Sin datos / DQF", font=font, fill="white")
+    return result
+
+
 def add_scalar_legend(image, name):
+    if name == "cloud_top_height":
+        return add_height_legend(image)
     _, _, _, cmap, _, unit, maximum = CONFIG[name]
     width = image.width
     pad = max(8, width // 30)
