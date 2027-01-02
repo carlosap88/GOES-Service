@@ -248,6 +248,8 @@ def build_native_download_provider(
                 provider.get("retries", 5),
             )
         ),
+        glm_gridding_script=(Path(str(provider["glm_gridding_script"])).expanduser().resolve()
+                             if provider.get("glm_gridding_script") else None),
         netcdf_retention_enabled=netcdf_enabled,
         netcdf_max_age_hours=retention.get("netcdf_max_age_hours", 12),
         netcdf_retention_scans=int(

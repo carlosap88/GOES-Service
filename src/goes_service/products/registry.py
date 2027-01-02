@@ -31,6 +31,7 @@ class ProductRegistry:
             "geocolor_cira": self._build_geocolor_cira,
             "rgb_day_night": self._build_rgb_day_night,
             "cloud_top_phase": self._build_cloud_top_phase,
+            "dmw": self._build_dmw,
             "single_channel": self._build_single_channel,
             "simple_water_vapor": self._build_simple_water_vapor,
             "band09_alt": self._build_band09_alt,
@@ -59,6 +60,10 @@ class ProductRegistry:
             return CatalogRgbProduct(self.project_root, self.output_root, name)
 
         return build
+
+    def _build_dmw(self):
+        from .level2_products.dmw import DmwProduct
+        return DmwProduct(self.project_root, self.output_root)
 
     def _build_cloud_top_phase(self):
         from .level2_products.cloud_top_phase import CloudTopPhaseProduct

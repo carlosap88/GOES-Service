@@ -7,7 +7,7 @@ import re
 from typing import Iterable
 
 from goes_service.domain.models import Scan
-from goes_service.download.auxiliary import INDEPENDENT_LEVEL2
+from goes_service.download.auxiliary import INDEPENDENT_LEVEL2, FED_STREAM, LWP_STREAM, LWP_INPUTS, level2_identity
 from goes_service.download.cira import discover_cira
 from goes_service.download.utils import belongs_to_satellite, extract_scan_id, scan_id_to_datetime
 
@@ -148,29 +148,47 @@ class ReadyScanDiscovery:
         """Descubre un flujo Level 2 atómico sin depender de marcadores ni archivos L1b."""
         if not set(products).issubset(INDEPENDENT_LEVEL2.values()):
             raise ValueError("Flujo Level 2 sin descubrimiento implementado")
-        return [scan for product in products for scan in self._discover_level2_stream(product)]
+        return [scan for product in products for scan in (
+            self._discover_lwp() if product == LWP_STREAM else self._discover_level2_stream(product)
+        )]
+
+    def _discover_lwp(self):
+        # Exact co-observation (including end time) only; no pairing by nearest hour.
+        indexes = [
+            {(scan.observed_at, scan.metadata["ended_at"]): scan
+             for scan in self._discover_level2_stream(product)}
+            for product in LWP_INPUTS
+        ]
+        keys = set(indexes[0]).intersection(*(set(index) for index in indexes[1:]))
+        result = []
+        for key in sorted(keys):
+            cod, cps, phase = (index[key] for index in indexes)
+            scan_id = cod.metadata["native_scan_id"]
+            result.append(Scan(
+                scan_id=f"G19_LWP_{scan_id}", path=cod.path, satellite="G19",
+                product=LWP_STREAM, observed_at=cod.observed_at,
+                metadata={"native_scan_id": scan_id, "product": LWP_STREAM,
+                          "ended_at": key[1], "files": [str(s.path) for s in (cod, cps, phase)]},
+            ))
+        return result
 
     def discover_cira(self, products):
         return discover_cira(self.input_dir, products)
 
     def _discover_level2_stream(self, product):
-        pattern = re.compile(
-            rf"OR[_-]{re.escape(product)}-M\d(?:_v\d+r\d+)?_G19_s(?P<start>\d{{14}})"
-            r"_e(?P<end>\d{14})_c(?P<created>\d{14,15})\.nc"
-        )
         root = self.input_dir.resolve() / "G19" / product
         if root.resolve() != root:
             return []
-        candidates: dict[str, tuple[str, Path, datetime]] = {}
+        candidates = {}
         for path in root.glob("*/*/*/*.nc"):
-            match = pattern.fullmatch(path.name)
-            if not match or path.is_symlink() or not path.resolve().is_relative_to(root):
+            identity = level2_identity(path.name, product)
+            if not identity or path.is_symlink() or not path.resolve().is_relative_to(root):
                 continue
-            start, end, created = match.group("start", "end", "created")
-            observed = scan_id_to_datetime(start)
-            ended = scan_id_to_datetime(end)
-            if observed is None or ended is None or ended < observed:
+            observed, ended, created = identity
+            if product == FED_STREAM and ((ended - observed).total_seconds() != 60
+                                          or observed.second or observed.microsecond):
                 continue
+            start = observed.strftime("%Y%j%H%M%S") + str(observed.microsecond // 100000)
             if path.parent.relative_to(root).as_posix() != observed.strftime("%Y/%j/%H"):
                 continue
             try:
@@ -181,15 +199,15 @@ class ReadyScanDiscovery:
             # Reemisiones del mismo escaneo: conservar la de creación más reciente.
             previous = candidates.get(start)
             if previous is None or (created, path.name) > (previous[0], previous[1].name):
-                candidates[start] = (created, path, observed)
+                candidates[start] = (created, path, observed, ended)
         return [
             Scan(
                 scan_id=f"G19_{product.split('-')[-1]}_{start}", path=path, satellite="G19",
                 product=product, observed_at=observed,
                 metadata={"native_scan_id": start, "product": product,
-                          "files": [str(path)]},
+                          "files": [str(path)], "ended_at": ended.isoformat()},
             )
-            for start, (_, path, observed) in sorted(candidates.items())
+            for start, (_, path, observed, ended) in sorted(candidates.items())
         ]
 
     def _index_files(self, satellite: str) -> dict[str, dict[int, Path]]:

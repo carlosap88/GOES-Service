@@ -102,6 +102,15 @@ def _read_data(dataset: Dataset, name: str, key):
     """NetCDF4 decodifica scale_factor/add_offset y máscaras exactamente una vez."""
     data = np.ma.asarray(dataset.variables[name][key], dtype=np.float32).filled(np.nan)
     data[~np.isfinite(data)] = np.nan
+    if name == "IFR_Fog_Prob" and "granule_level_quality_flag" in dataset.variables:
+        quality = dataset.variables["granule_level_quality_flag"]
+        if quality.size == 1:
+            flags = np.ma.asarray(quality[:])
+        elif quality.shape == dataset.variables[name].shape:
+            flags = np.ma.asarray(quality[key])
+        else:
+            raise ValueError("FLS: dimensiones de bandera de degradación no reconocidas")
+        data = np.where(np.ma.getmaskarray(flags) | (flags.data != 0), np.nan, data)
     if name == "Phase":
         # ACTP: DQF es un campo de bits (PUG Vol. 5, tabla 5.3.6.1-2).
         # Las clases físicas requieren todos los bits en cero; 5 únicamente
@@ -118,9 +127,9 @@ def _read_data(dataset: Dataset, name: str, key):
         invalid |= ~np.isin(flags.data, np.arange(64))
         data[invalid] = np.nan
     # DQF=0: píxel de buena calidad. No calibrar ni visualizar píxeles rechazados.
-    if name in {"HT", "TPW"} and "DQF" not in dataset.variables:
+    if name in {"HT", "TPW", "COD", "CPS"} and "DQF" not in dataset.variables:
         raise ValueError(f"{name} sin DQF de calidad global")
-    if name in {"Rad", "CMI", "HT", "TPW"} and "DQF" in dataset.variables:
+    if name in {"Rad", "CMI", "HT", "TPW", "COD", "CPS"} and "DQF" in dataset.variables:
         quality = dataset.variables["DQF"]
         if quality.shape != dataset.variables[name].shape or quality.dimensions != dataset.variables[name].dimensions:
             raise ValueError("DQF no coincide con la dimensión de la variable ABI")

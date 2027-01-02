@@ -63,7 +63,7 @@ class NativeDownloadProvider:
             return 130
 
         if self.level2_enabled or level2_products:
-            streams = LEVEL2_PRODUCTS if self.level2_enabled else level2_products
+            streams = tuple(dict.fromkeys((*LEVEL2_PRODUCTS, *level2_products))) if self.level2_enabled else level2_products
             # Una solicitud activa de L2 se adquiere aun con descarga de fondo desactivada.
             level2_code = sync_level2(
                 downloader.s3, self.config, at or datetime.now(timezone.utc),

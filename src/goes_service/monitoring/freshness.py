@@ -25,10 +25,11 @@ def _published(publisher, path: Path) -> bool:
         return False
 
 
-def image_freshness(products, runs, publisher, max_age_minutes: int) -> dict:
+def image_freshness(products, runs, publisher, max_age_minutes: int, *, limits=None) -> dict:
     now = utcnow()
     rows = []
     for product in dict.fromkeys(products):
+        limit = (limits or {}).get(product, max_age_minutes)
         success = runs.latest_success(product)
         row = {"product": product, "state": "missing", "observed_at": None, "age_minutes": None}
         if success:
@@ -51,7 +52,9 @@ def image_freshness(products, runs, publisher, max_age_minutes: int) -> dict:
             ):
                 row["state"] = "unpublished"
             else:
-                row["state"] = "stale" if age > max_age_minutes else "ok"
+                row["state"] = "stale" if age > limit or age < 0 else "ok"
+        if limit != max_age_minutes:
+            row["max_age_minutes"] = limit
         rows.append(row)
     return {
         "ok": all(row["state"] == "ok" for row in rows),

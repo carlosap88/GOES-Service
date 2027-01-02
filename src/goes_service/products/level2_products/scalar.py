@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from goes_service.core.atomic import update_latest_image
 from goes_service.core.image_names import archived_filename
 from goes_service.domain.models import ProductResult, RunStatus
+from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.download.auxiliary import SCALAR_LEVEL2_STREAMS
 from goes_service.products.common.boundaries import apply_boundaries
 from goes_service.products.common.header import add_product_header
@@ -18,6 +19,7 @@ from goes_service.products.common.labels import apply_native_labels
 from goes_service.products.common.output_paths import latest_filename, product_directory
 from goes_service.products.common.remap import read_projection, remap_variable
 from goes_service.products.truecolor.product import _atomic_save, _domain, _domain_id
+from .derived import read_fls, read_fed, read_lwp
 
 # Display ranges are DIRMA choices, not NOAA product thresholds.
 CONFIG = {
@@ -31,11 +33,21 @@ CONFIG = {
         66000,
     ),
     "tpw": ("TPW", "mm", "AGUA PRECIPITABLE TOTAL | NOAA TPW", "viridis", 1, "mm", 100),
+    "fog_low_stratus": ("IFR_Fog_Prob", "%", "NIEBLA Y ESTRATOS BAJOS | PROB. IFR NOAA",
+                       "viridis", 1, "%", 100),
+    "glm_fed": ("flash_extent_density", "count", "DENSIDAD DE EXTENSION DE DESTELLOS | FED 1 MIN CSPP",
+                "inferno", 1, "destellos/pixel/min", 40),
+    "cloud_lwp": ("LWP", "g/m2", "AGUA LIQUIDA DE NUBE | LWP EST. DIRMA (DIURNO)",
+                  "turbo", 1, "g/m²", 1000),
 }
 NODATA = (60, 60, 60)
 
 
 def read_scalar(source, name, domain, resolution):
+    if name == "fog_low_stratus":
+        return read_fls(source, domain, resolution)
+    if name == "glm_fed":
+        return read_fed(source, domain, resolution)
     variable, unit, *_ = CONFIG[name]
     with Dataset(source, "r") as dataset:
         if variable not in dataset.variables or "DQF" not in dataset.variables:
@@ -93,7 +105,7 @@ def add_scalar_legend(image, name):
     for i in range(5):
         x = pad + round(i * (bar_width - 1) / 4)
         value = round(i * maximum / 4)
-        label = f"{value:g}" + (f"+ {unit}" if i == 4 else "")
+        label = f"{value:g}" + ((f" {unit}" if name == "fog_low_stratus" else f"+ {unit}") if i == 4 else "")
         draw.text(
             (x, image.height + pad + bar_height + 3),
             label,
@@ -105,7 +117,10 @@ def add_scalar_legend(image, name):
     draw.rectangle((pad, y, pad + font_size, y + font_size), fill=NODATA, outline="white")
     draw.text(
         (pad + font_size + 6, y),
-        "Sin recuperacion valida (DQF) | escala DIRMA",
+        {"glm_fed": "Sin datos / cero enmascarado | escala DIRMA",
+         "cloud_lwp": "Sin estimacion (fase, DQF o noche) | escala DIRMA",
+         "fog_low_stratus": "Sin probabilidad valida | escala DIRMA"}.get(
+             name, "Sin recuperacion valida (DQF) | escala DIRMA"),
         font=font,
         fill="white",
     )
@@ -125,7 +140,7 @@ class ScalarLevel2Product:
             scan.product != SCALAR_LEVEL2_STREAMS[name]
             or scan.satellite != "G19"
             or not scan.observed_at
-            or len(files) != 1
+            or len(files) != (3 if name == "cloud_lwp" else 1)
         ):
             raise ValueError(f"{name}: requiere su NetCDF NOAA GOES-19 y hora propia")
         source = Path(files[0])
@@ -157,10 +172,16 @@ class ScalarLevel2Product:
             and str(domain_config.get("projection", "")).upper() == "ABI"
         )
         extent = None if native else _domain(config)
-        data = read_scalar(
-            source, name, extent, None if native else float(config.get("resolution", 10))
-        )
+        resolution = None if native else float(config.get("resolution", 10))
+        if native and name in {"fog_low_stratus", "cloud_lwp"}:
+            raise ValueError(f"{name}: use un dominio geográfico")
+        if name == "cloud_lwp":
+            data = read_lwp(tuple(Path(file) for file in files), extent, resolution, scan.observed_at)
+        else:
+            data = read_scalar(source, name, extent, resolution)
         valid = int(np.isfinite(data).sum())
+        if not valid and name in {"fog_low_stratus", "cloud_lwp", "glm_fed"}:
+            raise RecoverableProductError(f"{name}: sin recuperación válida en este dominio")
         if not valid:
             raise ValueError(f"{name}: sin recuperaciones de buena calidad")
         image = colorize_scalar(data, name)
@@ -176,7 +197,8 @@ class ScalarLevel2Product:
             image = apply_boundaries(
                 image, extent, self.project_root, config, include_colorbar=False
             )
-        image = add_product_header(image, scan, CONFIG[name][2], scan.satellite)
+        image = add_product_header(image, scan, CONFIG[name][2], scan.satellite,
+                                   sensor="GLM" if name == "glm_fed" else "ABI")
         image = add_scalar_legend(image, name)
         _atomic_save(output, image)
         if write_latest:
@@ -186,5 +208,5 @@ class ScalarLevel2Product:
             scan.scan_id,
             RunStatus.SUCCEEDED,
             outputs,
-            f"{name} NOAA L2 | validos={valid}/{data.size}",
+            f"{name} | validos={valid}/{data.size}",
         )

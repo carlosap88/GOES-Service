@@ -73,12 +73,8 @@ dry-run, publicación e idempotencia. Antes de declarar listo para producción,
 comprobar en DIRMA con NetCDF GOES-19 y teselas reales: navegación,
 disponibilidad, leyendas, tiempo de publicación y dominio PERU.
 
-No se implementan aproximaciones de **GLM FED**, **DMW**, **FLS** ni **Cloud
-Liquid Water Path**: requieren, respectivamente, grillas de huellas de
-flashes, vectores por banda/nivel con su control de calidad, algoritmo
-satélite/modelo con cobertura validada en Perú y una recuperación de agua
-líquida con distribución y variables confirmadas. No confundir densidad de
-flashes con conteo de grupos GLM, ni LWP con TPW.
+Los cuatro productos restantes se desarrollan en [fase 2](CATALOG_EXPANSION_PHASE2.md);
+sus limitaciones y validación científica se documentan allí.
 
 ## Bibliografía técnica
 

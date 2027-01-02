@@ -277,6 +277,7 @@ class DropboxPublisher:
                 # la configuración de compresión de los demás productos.
                 lossless = self.webp_lossless or base_product.upper() in {
                     "GOES_CLOUD_TOP_PHASE", "GOES_CLOUD_TOP_HEIGHT", "GOES_TPW",
+                    "GOES_CLOUD_LWP", "GOES_GLM_FED", "GOES_FOG_LOW_STRATUS", "GOES_DMW",
                     *(d.output_id for d in CIRA_PRODUCTS.values()),
                 }
                 with self._encode_webp(stream, lossless=lossless) as webp:

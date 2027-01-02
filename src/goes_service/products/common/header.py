@@ -16,7 +16,7 @@ from .branding import LogoBox, logo_box, paste_logo
 
 def add_product_header(
     image: Image.Image, scan: Scan, product: str, source_id: str = "GOES",
-    *, footer: Callable[[Image.Image, LogoBox], Image.Image] | None = None,
+    *, sensor: str = "ABI", footer: Callable[[Image.Image, LogoBox], Image.Image] | None = None,
 ) -> Image.Image:
     platform = re.fullmatch(r"(?:GOES[-_ ]?|G)(\d{2})", scan.satellite.strip(), re.I)
     if platform is None:
@@ -28,7 +28,7 @@ def add_product_header(
         utc = observed_at.replace(tzinfo=observed_at.tzinfo or timezone.utc).astimezone(timezone.utc)
         lima = utc.astimezone(timezone(timedelta(hours=-5)))
         timing = f"{utc:%Y-%m-%d %H:%M} UTC (Local LIM {lima:%H:%M})"
-    title = f"{label} ABI {product} {timing} | DIRMA - FAP"
+    title = f"{label} {sensor} {product} {timing} | DIRMA - FAP"
 
     font_path = Path(get_data_path()) / "fonts" / "ttf" / "DejaVuSansMono.ttf"
     minimum_size = min(12, max(1, image.width // 4))

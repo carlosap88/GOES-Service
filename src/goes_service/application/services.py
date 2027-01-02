@@ -239,7 +239,8 @@ class ProcessingService:
                 continue
             if (
                 str(request_domain.get("projection", "")).strip().upper() == "ABI"
-                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira", *INDEPENDENT_STREAMS}
+                and (plugin_name in {"fog_low_stratus", "dmw", "cloud_lwp"} or
+                     plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira", *INDEPENDENT_STREAMS})
             ):
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: "
@@ -327,13 +328,23 @@ class ProcessingService:
         report = image_freshness(
             (item["run_name"] for item in executions if item["plugin_name"] != "manifest"),
             self.run_repo, self.publisher, self.max_image_age_minutes,
+            limits={item["run_name"]: self._freshness_limit(item["run_name"]) for item in executions},
         )
         if self.request_service.inventory_snapshot_valid is not None:
             report["inventory_valid"] = self.cleanup_snapshot_valid
             report["ok"] = report["ok"] and self.cleanup_snapshot_valid
         return report
 
-    def _is_fresh_observation(self, observed_at: datetime | str | None) -> bool:
+    def _freshness_limit(self, name: str = "") -> int:
+        # Full Disk DMW is hourly, unlike ABI radiometric imagery.
+        if name.split("@", 1)[0].lower() == "goes_dmw":
+            override = self.products.get("dmw", {}).get("max_image_age_minutes")
+            if type(override) is int and override > 0:
+                return override
+            return max(90, self.max_image_age_minutes)
+        return self.max_image_age_minutes
+
+    def _is_fresh_observation(self, observed_at: datetime | str | None, name: str = "") -> bool:
         """Solo una observación fechada y vigente puede publicarse como latest."""
         if observed_at is None:
             return False
@@ -347,14 +358,14 @@ class ProcessingService:
             age = (utcnow() - observed).total_seconds() / 60
         except (AttributeError, TypeError, ValueError):
             return False
-        return 0 <= age <= self.max_image_age_minutes
+        return 0 <= age <= self._freshness_limit(name)
 
     def _current_success(self, name: str):
         success = self.run_repo.latest_success(name)
-        if success and not self._is_fresh_observation(success["observed_at"]):
+        if success and not self._is_fresh_observation(success["observed_at"], name):
             log.warning(
                 "Publicación vigente omitida | producto=%s | observación=%s | límite=%d min",
-                name, success["observed_at"], self.max_image_age_minutes,
+                name, success["observed_at"], self._freshness_limit(name),
             )
             return None
         return success
@@ -586,7 +597,7 @@ class ProcessingService:
                     continue
 
                 domain = request["domain"]
-                publish_scan = publish and self._is_fresh_observation(scan.observed_at)
+                publish_scan = publish and self._is_fresh_observation(scan.observed_at, run_name)
                 local = dict(self.products[product_name])
                 local.update(execution["overrides"])
                 local.update(
@@ -622,7 +633,7 @@ class ProcessingService:
                     plugin = self.registry.create(plugin_name)
                     result = plugin.process(scan, local, dry_run=False)
                     # Un render largo puede superar el límite mientras se procesa.
-                    publish_scan = publish_scan and self._is_fresh_observation(scan.observed_at)
+                    publish_scan = publish_scan and self._is_fresh_observation(scan.observed_at, run_name)
                     if publish_scan and self.publisher and result.status == RunStatus.SUCCEEDED:
                         self.publisher.publish(result.outputs)
                     self.run_repo.save(result)
