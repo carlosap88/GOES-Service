@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Callable
 
 from .manifest import ManifestProduct
+from .cira_catalog import CIRA_PRODUCTS
+from goes_service.download.auxiliary import SCALAR_LEVEL2_STREAMS
 from .multispectral_rgb_composites.catalog import RGB_RECIPES
 
 
@@ -33,8 +35,22 @@ class ProductRegistry:
             "simple_water_vapor": self._build_simple_water_vapor,
             "band09_alt": self._build_band09_alt,
             "bands": self._build_bands,
+            **{name: self._cira_factory(name) for name in CIRA_PRODUCTS},
+            **{name: self._scalar_factory(name) for name in SCALAR_LEVEL2_STREAMS},
             **{name: self._rgb_factory(name) for name in RGB_RECIPES},
         }
+
+    def _cira_factory(self, name):
+        def build():
+            from .geocolor_cira import GeoColorCiraProduct
+            return GeoColorCiraProduct(self.project_root, self.output_root, CIRA_PRODUCTS[name])
+        return build
+
+    def _scalar_factory(self, name):
+        def build():
+            from .level2_products.scalar import ScalarLevel2Product
+            return ScalarLevel2Product(self.project_root, self.output_root, name)
+        return build
 
     def _rgb_factory(self, name):
         def build():

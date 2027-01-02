@@ -62,3 +62,7 @@ Consulte el [inventario de NOAA](https://github.com/NOAA-Big-Data-Program/nodd-d
 | Variantes adicionales ABI | Completar las variantes Geo/DEBRA, ProxyVis, realces de ventana dividida y los demás RGB reservados según su receta o fuente oficial. |
 
 La validación en producción requiere comparar escenas reales de GOES-19 con referencias del mismo escaneo y dominio.
+
+## Ampliación del catálogo
+
+Consulte [CATALOG_EXPANSION](../../../docs/CATALOG_EXPANSION.md) para los 17 productos CIRA y los flujos ACHA/TPW, sus fuentes y sus límites.

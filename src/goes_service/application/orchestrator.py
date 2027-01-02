@@ -7,8 +7,7 @@ from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.core.time import utcnow
 
 from .container import Container
-from .services import execution_stream, required_level2_products
-from goes_service.download.auxiliary import CLOUD_PHASE_STREAM
+from .services import execution_stream, required_level2_products, required_cira_products, _scan_stream
 
 log = logging.getLogger(__name__)
 
@@ -41,8 +40,13 @@ class Orchestrator:
                 executions, self.c.provider.config.channels,
             )
         level2 = required_level2_products(executions)
+        cira = required_cira_products(executions)
         discovery_options = dict(options)
-        if level2:
+        if cira:
+            discovery_options["cira_products"] = cira
+            if native_provider:
+                options["cira_products"] = cira
+        if level2 or cira:
             level2_only = all(execution_stream(item) is not None for item in executions)
             discovery_options.update(level2_products=level2, include_abi=not level2_only)
             if native_provider:
@@ -65,6 +69,8 @@ class Orchestrator:
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
         scans = self.c.discovery_service.execute(persist=not dry_run, **discovery_options)
+        if live_cycle:
+            scans = [scan for scan in scans if scan.product not in cira or (scan.observed_at is not None and timedelta(0) <= utcnow() - scan.observed_at <= timedelta(hours=2))]
         if at is None and not dry_run and native_provider:
             latest = max(
                 (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
@@ -86,7 +92,7 @@ class Orchestrator:
             # Elegir el más cercano de cada flujo; NO asociar ACTP con la hora L1b.
             groups = {}
             for scan in eligible:
-                stream = CLOUD_PHASE_STREAM if scan.product == CLOUD_PHASE_STREAM else None
+                stream = _scan_stream(scan)
                 groups.setdefault(stream, []).append(scan)
             scans = [
                 min(group, key=lambda scan: (abs(scan.observed_at - at), scan.observed_at))

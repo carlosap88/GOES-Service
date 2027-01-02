@@ -2,6 +2,8 @@
 
 ## 2.1.0 — correcciones críticas de auditoría
 
+- Ampliar el catálogo con 17 visualizaciones CIRA SLIDER y dos flujos NOAA Level 2 independientes (ACHA, TPW). Control de tiempos, calidad, retención y WebP sin pérdida. Ver [alcance y validación](docs/CATALOG_EXPANSION.md).
+
 - Incorporar GOES_CLOUD_TOP_PHASE: clasificación oficial NOAA ABI-L2-ACTPF, flujo independiente L2, navegación categórica, política DQF, leyenda en español y WebP sin pérdida. Consultar [documentación ACTP](docs/CLOUD_TOP_PHASE.md).
 
 - Remapeo ABI empaquetado con pyproj, independiente de GDAL y de rutas del repositorio.

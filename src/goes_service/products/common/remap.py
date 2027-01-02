@@ -118,9 +118,11 @@ def _read_data(dataset: Dataset, name: str, key):
         invalid |= ~np.isin(flags.data, np.arange(64))
         data[invalid] = np.nan
     # DQF=0: píxel de buena calidad. No calibrar ni visualizar píxeles rechazados.
-    if name in {"Rad", "CMI"} and "DQF" in dataset.variables:
+    if name in {"HT", "TPW"} and "DQF" not in dataset.variables:
+        raise ValueError(f"{name} sin DQF de calidad global")
+    if name in {"Rad", "CMI", "HT", "TPW"} and "DQF" in dataset.variables:
         quality = dataset.variables["DQF"]
-        if quality.shape != dataset.variables[name].shape:
+        if quality.shape != dataset.variables[name].shape or quality.dimensions != dataset.variables[name].dimensions:
             raise ValueError("DQF no coincide con la dimensión de la variable ABI")
         flags = np.ma.asarray(quality[key])
         data[np.ma.getmaskarray(flags) | (flags.data != 0)] = np.nan

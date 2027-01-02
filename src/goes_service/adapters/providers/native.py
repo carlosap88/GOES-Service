@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from goes_service.download import Downloader
 from goes_service.download.auxiliary import LEVEL2_PRODUCTS, clean_level2, sync_level2
 from goes_service.download.config import DownloadConfig
+from goes_service.download.cira import sync_cira, clean_cira
 from goes_service.download.retention import NetcdfRetentionCleaner
 
 log = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ class NativeDownloadProvider:
         self, *, dry_run: bool = False, at: datetime | None = None, latest_only: bool = False,
         channels: tuple[int, ...] | None = None,
         level2_products: tuple[str, ...] = (), level2_only: bool = False,
+        cira_products: tuple[str, ...] = (),
     ) -> int:
         if dry_run:
             self.logger.info("Dry-run: descarga NOAA omitida.")
@@ -69,6 +71,10 @@ class NativeDownloadProvider:
             )
             exit_code = exit_code or level2_code
 
+        if cira_products:
+            cira_code = sync_cira(self.config, at or datetime.now(timezone.utc), self.logger, historical=at is not None, products=cira_products)
+            exit_code = exit_code or cira_code
+
         if at is not None:
             self.logger.info("Retención NetCDF omitida durante la consulta histórica.")
         else:
@@ -91,6 +97,7 @@ class NativeDownloadProvider:
                 self.logger,
             ).clean()
             deleted_files += clean_level2(self.config, datetime.now(timezone.utc), self.logger)
+            deleted_files += clean_cira(self.config, datetime.now(timezone.utc))
             self.logger.info(
                 "Retención NetCDF finalizada: límite=%s, escaneos limpiados=%d, "
                 "archivos eliminados=%d.",

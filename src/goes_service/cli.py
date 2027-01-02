@@ -228,7 +228,9 @@ def _main(argv=None):
     if args.command == "products":
         print_banner("products")
         catalog = dict(s.section("products"))
-        catalog.setdefault("cloud_top_phase", {"enabled": True, "plugin": "cloud_top_phase"})
+        from goes_service.application.services import INDEPENDENT_STREAMS
+        for name in INDEPENDENT_STREAMS:
+            catalog.setdefault(name, {"enabled": True, "plugin": name})
         for name, cfg in catalog.items():
             enabled = bool(cfg.get("enabled"))
             marker = "[bold green]●[/bold green]" if enabled else "[dim]○[/dim]"
@@ -337,7 +339,7 @@ def _main(argv=None):
         discovery_options = {}
         processing_options = {}
         if args.command in {"discover", "process"}:
-            from goes_service.application.services import execution_stream, required_level2_products
+            from goes_service.application.services import execution_stream, required_level2_products, required_cira_products
 
             executions = c.processing_service._executions()
             if not executions:
@@ -348,7 +350,10 @@ def _main(argv=None):
                     executions, c.provider.config.channels,
                 )
             level2 = required_level2_products(executions)
-            if level2:
+            cira = required_cira_products(executions)
+            if cira:
+                discovery_options["cira_products"] = cira
+            if level2 or cira:
                 discovery_options.update(
                     level2_products=level2,
                     include_abi=not all(execution_stream(item) is not None for item in executions),

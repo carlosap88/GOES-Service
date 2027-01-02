@@ -1,0 +1,190 @@
+"""NOAA native cloud top geopotential height and total precipitable water."""
+
+from collections.abc import Mapping
+from pathlib import Path
+
+import numpy as np
+from matplotlib import colormaps, get_data_path
+from netCDF4 import Dataset
+from PIL import Image, ImageDraw, ImageFont
+
+from goes_service.core.atomic import update_latest_image
+from goes_service.core.image_names import archived_filename
+from goes_service.domain.models import ProductResult, RunStatus
+from goes_service.download.auxiliary import SCALAR_LEVEL2_STREAMS
+from goes_service.products.common.boundaries import apply_boundaries
+from goes_service.products.common.header import add_product_header
+from goes_service.products.common.labels import apply_native_labels
+from goes_service.products.common.output_paths import latest_filename, product_directory
+from goes_service.products.common.remap import read_projection, remap_variable
+from goes_service.products.truecolor.product import _atomic_save, _domain, _domain_id
+
+# Display ranges are DIRMA choices, not NOAA product thresholds.
+CONFIG = {
+    "cloud_top_height": (
+        "HT",
+        "m",
+        "ALTURA GEOPOTENCIAL TOPE NUBOSO | NOAA ACHA",
+        "turbo",
+        1 / 0.3048,
+        "ft",
+        66000,
+    ),
+    "tpw": ("TPW", "mm", "AGUA PRECIPITABLE TOTAL | NOAA TPW", "viridis", 1, "mm", 100),
+}
+NODATA = (60, 60, 60)
+
+
+def read_scalar(source, name, domain, resolution):
+    variable, unit, *_ = CONFIG[name]
+    with Dataset(source, "r") as dataset:
+        if variable not in dataset.variables or "DQF" not in dataset.variables:
+            raise ValueError(f"{name}: faltan {variable} o DQF")
+        data = dataset.variables[variable]
+        if data.dimensions != ("y", "x"):
+            raise ValueError(f"{name}: grilla ABI y/x inesperada")
+        if str(getattr(data, "units", "")).strip() != unit:
+            raise ValueError(f"{name}: unidades inesperadas {getattr(data, 'units', None)!r}")
+        if str(getattr(dataset, "platform_ID", "")).upper() not in {"G19", "GOES-19", "GOES19"}:
+            raise ValueError(f"{name}: plataforma incorrecta o ausente")
+        quality = dataset.variables["DQF"]
+        if quality.dimensions != data.dimensions or quality.shape != data.shape:
+            raise ValueError(f"{name}: DQF incompatible")
+        # Reject an unfamiliar schema rather than assuming zero has the same meaning.
+        flags = np.atleast_1d(getattr(quality, "flag_values", []))
+        meanings = str(getattr(quality, "flag_meanings", "")).split()
+        if len(flags) != len(meanings) or not any(
+            value == 0 and "good" in label and "not_good" not in label
+            for value, label in zip(flags, meanings, strict=True)
+        ):
+            raise ValueError(f"{name}: DQF sin categoria de buena calidad verificada")
+    data = remap_variable(source, variable, domain, resolution, None)
+    data[data < 0] = np.nan
+    if name == "cloud_top_height":
+        data[data > 20000] = np.nan
+    return data
+
+
+def colorize_scalar(data, name):
+    _, _, _, cmap, factor, _, maximum = CONFIG[name]
+    valid = np.isfinite(data)
+    array = colormaps[cmap](np.clip(np.where(valid, data * factor / maximum, 0), 0, 1), bytes=True)[
+        ..., :3
+    ]
+    array[~valid] = NODATA
+    return Image.fromarray(array)
+
+
+def add_scalar_legend(image, name):
+    _, _, _, cmap, _, unit, maximum = CONFIG[name]
+    width = image.width
+    pad = max(8, width // 30)
+    font_size = max(11, min(32, width // 52))
+    font = ImageFont.truetype(str(Path(get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), font_size)
+    bar_width = width - 2 * pad
+    bar_height = max(12, font_size)
+    result = Image.new("RGB", (width, image.height + bar_height + font_size * 3 + pad * 2), "black")
+    result.paste(image, (0, 0))
+    row = colormaps[cmap](np.linspace(0, 1, bar_width), bytes=True)[..., :3]
+    result.paste(
+        Image.fromarray(np.repeat(row[None], bar_height, axis=0)), (pad, image.height + pad)
+    )
+    draw = ImageDraw.Draw(result)
+    for i in range(5):
+        x = pad + round(i * (bar_width - 1) / 4)
+        value = round(i * maximum / 4)
+        label = f"{value:g}" + (f"+ {unit}" if i == 4 else "")
+        draw.text(
+            (x, image.height + pad + bar_height + 3),
+            label,
+            font=font,
+            fill="white",
+            anchor="lt" if i == 0 else "rt" if i == 4 else "mt",
+        )
+    y = image.height + pad + bar_height + font_size + 8
+    draw.rectangle((pad, y, pad + font_size, y + font_size), fill=NODATA, outline="white")
+    draw.text(
+        (pad + font_size + 6, y),
+        "Sin recuperacion valida (DQF) | escala DIRMA",
+        font=font,
+        fill="white",
+    )
+    return result
+
+
+class ScalarLevel2Product:
+    required_channels = ()
+
+    def __init__(self, project_root, output_root, name):
+        self.project_root, self.output_root, self.name = project_root, output_root, name
+
+    def process(self, scan, config, *, dry_run=False):
+        name = self.name
+        files = scan.metadata.get("files", [])
+        if (
+            scan.product != SCALAR_LEVEL2_STREAMS[name]
+            or scan.satellite != "G19"
+            or not scan.observed_at
+            or len(files) != 1
+        ):
+            raise ValueError(f"{name}: requiere su NetCDF NOAA GOES-19 y hora propia")
+        source = Path(files[0])
+        product = "GOES_" + name.upper()
+        layer = config.get("_label_layer")
+        if layer:
+            product += "__" + layer
+        directory = product_directory(
+            self.output_root,
+            _domain_id(config),
+            scan.satellite,
+            product,
+            str(config.get("_output_layout", "standard")),
+        )
+        output = directory / archived_filename(
+            scan.satellite, product, scan.observed_at, scan.scan_id
+        )
+        latest = directory / latest_filename(scan.satellite, product)
+        write_latest = config.get("_write_latest", True)
+        outputs = (output, latest) if write_latest else (output,)
+        result_name = config.get("_product_name", name)
+        if dry_run:
+            return ProductResult(
+                result_name, scan.scan_id, RunStatus.SKIPPED, outputs, "dry-run NOAA L2"
+            )
+        domain_config = config.get("_domain", config.get("domain"))
+        native = (
+            isinstance(domain_config, Mapping)
+            and str(domain_config.get("projection", "")).upper() == "ABI"
+        )
+        extent = None if native else _domain(config)
+        data = read_scalar(
+            source, name, extent, None if native else float(config.get("resolution", 10))
+        )
+        valid = int(np.isfinite(data).sum())
+        if not valid:
+            raise ValueError(f"{name}: sin recuperaciones de buena calidad")
+        image = colorize_scalar(data, name)
+        if image.width < 640 and image.height * 640 <= image.width * 4096:
+            image = image.resize(
+                (640, max(1, round(image.height * 640 / image.width))), Image.Resampling.NEAREST
+            )
+        if native and config.get("_labels_file"):
+            image = apply_native_labels(
+                image, read_projection(source), Path(config["_labels_file"])
+            )
+        elif not native:
+            image = apply_boundaries(
+                image, extent, self.project_root, config, include_colorbar=False
+            )
+        image = add_product_header(image, scan, CONFIG[name][2], scan.satellite)
+        image = add_scalar_legend(image, name)
+        _atomic_save(output, image)
+        if write_latest:
+            update_latest_image(output, latest)
+        return ProductResult(
+            result_name,
+            scan.scan_id,
+            RunStatus.SUCCEEDED,
+            outputs,
+            f"{name} NOAA L2 | validos={valid}/{data.size}",
+        )

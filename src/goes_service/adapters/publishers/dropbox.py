@@ -13,6 +13,7 @@ from typing import BinaryIO
 from dropbox import Dropbox, DropboxOAuth2FlowNoRedirect, exceptions, files
 
 from goes_service.core.image_names import image_prefix
+from goes_service.products.cira_catalog import CIRA_PRODUCTS
 from goes_service.products.common.output_paths import flat_latest_filename, latest_filename, legacy_latest_filenames
 
 log = logging.getLogger(__name__)
@@ -274,7 +275,10 @@ class DropboxPublisher:
                 png_bytes = os.fstat(stream.fileno()).st_size
                 # ACTP es categórico: preservar la paleta científica sin cambiar
                 # la configuración de compresión de los demás productos.
-                lossless = self.webp_lossless or base_product.upper() == "GOES_CLOUD_TOP_PHASE"
+                lossless = self.webp_lossless or base_product.upper() in {
+                    "GOES_CLOUD_TOP_PHASE", "GOES_CLOUD_TOP_HEIGHT", "GOES_TPW",
+                    *(d.output_id for d in CIRA_PRODUCTS.values()),
+                }
                 with self._encode_webp(stream, lossless=lossless) as webp:
                     webp_bytes = webp.getbuffer().nbytes
                     changed = self._publish_stream(webp, key)

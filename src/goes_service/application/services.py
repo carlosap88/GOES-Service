@@ -11,7 +11,8 @@ from typing import Any
 from goes_service.core.time import utcnow
 from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
-from goes_service.download.auxiliary import CLOUD_PHASE_STREAM
+from goes_service.download.auxiliary import INDEPENDENT_LEVEL2
+from goes_service.products.cira_catalog import CIRA_PRODUCTS, CIRA_STREAMS
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.monitoring.freshness import image_freshness, log_freshness
 from goes_service.products.common.output_paths import is_latest_image
@@ -28,7 +29,10 @@ log = logging.getLogger(__name__)
 
 _BAND09_ALT_IDS = frozenset({"GOES_CH09_ALT", "GOES_BAND09_ALT"})
 
+INDEPENDENT_STREAMS = {**INDEPENDENT_LEVEL2, **{name: d.stream for name, d in CIRA_PRODUCTS.items()}}
+
 _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
+    **{f"GOES_{name.upper()}": {"product_name": name, "plugin_name": name} for name in INDEPENDENT_STREAMS},
     "GOES_MANIFEST": {"product_name": "manifest", "plugin_name": "manifest"},
     "GOES_RGB_DIA_NOCHE_DIRMA": {"product_name": "rgb_day_night", "plugin_name": "rgb_day_night"},
     "GOES_GEOCOLOR_CIRA": {"product_name": "geocolor_cira", "plugin_name": "geocolor_cira"},
@@ -48,11 +52,14 @@ _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
 
 def execution_stream(execution: dict[str, Any]) -> str | None:
     """None representa las entradas ABI existentes; ACTP tiene su propia cola."""
-    return CLOUD_PHASE_STREAM if execution.get("plugin_name") == "cloud_top_phase" else None
+    return INDEPENDENT_STREAMS.get(execution.get("plugin_name"))
 
 
 def required_level2_products(executions) -> tuple[str, ...]:
-    return tuple(sorted({stream for item in executions if (stream := execution_stream(item)) is not None}))
+    return tuple(sorted({stream for item in executions if (stream := execution_stream(item)) in INDEPENDENT_LEVEL2.values()}))
+
+def required_cira_products(executions):
+    return tuple(sorted({stream for item in executions if (stream := execution_stream(item)) in CIRA_STREAMS}))
 
 
 def _stream_groups(executions):
@@ -63,7 +70,7 @@ def _stream_groups(executions):
 
 
 def _scan_stream(scan: Scan) -> str | None:
-    return CLOUD_PHASE_STREAM if scan.product == CLOUD_PHASE_STREAM else None
+    return scan.product if scan.product in INDEPENDENT_STREAMS.values() else None
 
 
 class DiscoveryService:
@@ -75,12 +82,15 @@ class DiscoveryService:
     def execute(
         self, *, persist: bool = True, channels=None,
         level2_products: tuple[str, ...] = (), include_abi: bool = True,
+        cira_products: tuple[str, ...] = (),
     ) -> list[Scan]:
         scans = []
         if include_abi:
             scans.extend(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
         if level2_products:
             scans.extend(self.discovery.discover_level2(level2_products))
+        if cira_products:
+            scans.extend(self.discovery.discover_cira(cira_products))
         if persist:
             for scan in scans:
                 state = self.repo.upsert(scan).upper()
@@ -110,7 +120,7 @@ class ProcessingService:
         self.registry = registry
         self.products = {
             name: {"enabled": True}
-            for name in ("geocolor_cira", "rgb_day_night", "cloud_top_phase", *RGB_RECIPES)
+            for name in ("geocolor_cira", "rgb_day_night", *INDEPENDENT_STREAMS, *RGB_RECIPES)
         }
         self.products.update(products)
         self.markers = markers
@@ -186,7 +196,7 @@ class ProcessingService:
             "external_id": external_id,
             "product_name": alias["product_name"],
             "plugin_name": alias["plugin_name"],
-            "overrides": {"product_id": external_id},
+            "overrides": {"product_id": CIRA_PRODUCTS[alias["plugin_name"]].output_id if alias["plugin_name"] in CIRA_PRODUCTS else external_id},
         }
 
     def _executions(self, domain: str | None = None) -> list[dict[str, Any]]:
@@ -229,7 +239,7 @@ class ProcessingService:
                 continue
             if (
                 str(request_domain.get("projection", "")).strip().upper() == "ABI"
-                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira", "cloud_top_phase"}
+                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira", *INDEPENDENT_STREAMS}
             ):
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: "
@@ -551,7 +561,7 @@ class ProcessingService:
                 group_names, max_attempts=self.max_attempts, limit=limit,
                 available_scan_ids=available_scan_ids, newest_first=newest_first,
                 input_product=stream,
-                exclude_input_products=(CLOUD_PHASE_STREAM,) if stream is None else (),
+                exclude_input_products=tuple(INDEPENDENT_STREAMS.values()) if stream is None else (),
             )
             planned.extend((row, group, group_names) for row in rows)
 

@@ -13,6 +13,8 @@ from .models import Satellite
 from .utils import belongs_to_satellite, extract_scan_id, scan_id_to_datetime
 
 CLOUD_PHASE_STREAM = "ABI-L2-ACTPF"
+SCALAR_LEVEL2_STREAMS = {"cloud_top_height": "ABI-L2-ACHAF", "tpw": "ABI-L2-TPWF"}
+INDEPENDENT_LEVEL2 = {"cloud_top_phase": CLOUD_PHASE_STREAM, **SCALAR_LEVEL2_STREAMS}
 
 LEVEL2_PRODUCTS = (
     "GLM-L2-LCFA",

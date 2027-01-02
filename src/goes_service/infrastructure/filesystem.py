@@ -7,17 +7,15 @@ import re
 from typing import Iterable
 
 from goes_service.domain.models import Scan
-from goes_service.download.auxiliary import CLOUD_PHASE_STREAM
+from goes_service.download.auxiliary import INDEPENDENT_LEVEL2
+from goes_service.download.cira import discover_cira
 from goes_service.download.utils import belongs_to_satellite, extract_scan_id, scan_id_to_datetime
 
 log = logging.getLogger(__name__)
 
 _MARKER_RE = re.compile(r"^(?P<satellite>G\d{2})_(?P<scan_id>\d{14})\.ready$")
 _CHANNEL_RE = re.compile(r"C(?P<channel>\d{2})")
-_ACTP_RE = re.compile(
-    r"OR[_-]ABI-L2-ACTPF-M\d(?:_v\d+r\d+)?_G19_s(?P<start>\d{14})"
-    r"_e(?P<end>\d{14})_c(?P<created>\d{14,15})\.nc"
-)
+
 
 
 def _parse_marker(path: Path) -> dict[str, str]:
@@ -147,17 +145,25 @@ class ReadyScanDiscovery:
         return scans
 
     def discover_level2(self, products: tuple[str, ...]) -> list[Scan]:
-        """Descubre ACTP atómico sin depender de marcadores ni archivos L1b."""
-        if not set(products).issubset({CLOUD_PHASE_STREAM}):
+        """Descubre un flujo Level 2 atómico sin depender de marcadores ni archivos L1b."""
+        if not set(products).issubset(INDEPENDENT_LEVEL2.values()):
             raise ValueError("Flujo Level 2 sin descubrimiento implementado")
-        if CLOUD_PHASE_STREAM not in products:
-            return []
-        root = self.input_dir.resolve() / "G19" / CLOUD_PHASE_STREAM
+        return [scan for product in products for scan in self._discover_level2_stream(product)]
+
+    def discover_cira(self, products):
+        return discover_cira(self.input_dir, products)
+
+    def _discover_level2_stream(self, product):
+        pattern = re.compile(
+            rf"OR[_-]{re.escape(product)}-M\d(?:_v\d+r\d+)?_G19_s(?P<start>\d{{14}})"
+            r"_e(?P<end>\d{14})_c(?P<created>\d{14,15})\.nc"
+        )
+        root = self.input_dir.resolve() / "G19" / product
         if root.resolve() != root:
             return []
         candidates: dict[str, tuple[str, Path, datetime]] = {}
         for path in root.glob("*/*/*/*.nc"):
-            match = _ACTP_RE.fullmatch(path.name)
+            match = pattern.fullmatch(path.name)
             if not match or path.is_symlink() or not path.resolve().is_relative_to(root):
                 continue
             start, end, created = match.group("start", "end", "created")
@@ -178,9 +184,9 @@ class ReadyScanDiscovery:
                 candidates[start] = (created, path, observed)
         return [
             Scan(
-                scan_id=f"G19_ACTPF_{start}", path=path, satellite="G19",
-                product=CLOUD_PHASE_STREAM, observed_at=observed,
-                metadata={"native_scan_id": start, "product": CLOUD_PHASE_STREAM,
+                scan_id=f"G19_{product.split('-')[-1]}_{start}", path=path, satellite="G19",
+                product=product, observed_at=observed,
+                metadata={"native_scan_id": start, "product": product,
                           "files": [str(path)]},
             )
             for start, (_, path, observed) in sorted(candidates.items())
