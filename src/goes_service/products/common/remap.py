@@ -102,6 +102,21 @@ def _read_data(dataset: Dataset, name: str, key):
     """NetCDF4 decodifica scale_factor/add_offset y máscaras exactamente una vez."""
     data = np.ma.asarray(dataset.variables[name][key], dtype=np.float32).filled(np.nan)
     data[~np.isfinite(data)] = np.nan
+    if name == "Phase":
+        # ACTP: DQF es un campo de bits (PUG Vol. 5, tabla 5.3.6.1-2).
+        # Las clases físicas requieren todos los bits en cero; 5 únicamente
+        # expresa una recuperación indeterminada, nunca una fase física.
+        if "DQF" not in dataset.variables:
+            raise ValueError("ACTP sin variable DQF")
+        quality = dataset.variables["DQF"]
+        if quality.shape != dataset.variables[name].shape or quality.dimensions != dataset.variables[name].dimensions:
+            raise ValueError("DQF no coincide con la dimensión de Phase")
+        flags = np.ma.asarray(quality[key])
+        invalid = np.ma.getmaskarray(flags) | ~np.isin(data, np.arange(6))
+        invalid |= (flags.data != 0) & (data != 5)
+        # DQF fuera de sus seis bits definidos no es interpretable.
+        invalid |= ~np.isin(flags.data, np.arange(64))
+        data[invalid] = np.nan
     # DQF=0: píxel de buena calidad. No calibrar ni visualizar píxeles rechazados.
     if name in {"Rad", "CMI"} and "DQF" in dataset.variables:
         quality = dataset.variables["DQF"]

@@ -2,6 +2,8 @@
 
 ## 2.1.0 — correcciones críticas de auditoría
 
+- Incorporar GOES_CLOUD_TOP_PHASE: clasificación oficial NOAA ABI-L2-ACTPF, flujo independiente L2, navegación categórica, política DQF, leyenda en español y WebP sin pérdida. Consultar [documentación ACTP](docs/CLOUD_TOP_PHASE.md).
+
 - Remapeo ABI empaquetado con pyproj, independiente de GDAL y de rutas del repositorio.
 - Protección de NoData, escala/offset, DQF y navegación por banda; filtro True Color sin propagación de NaN.
 - Validación de esquemas alternativos de Sheets, estados, referencias e inventarios; limpieza Dropbox deshabilitada por defecto y limitada a archivos gestionados.

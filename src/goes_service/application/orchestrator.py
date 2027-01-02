@@ -7,6 +7,8 @@ from goes_service.adapters.providers.native import NativeDownloadProvider
 from goes_service.core.time import utcnow
 
 from .container import Container
+from .services import execution_stream, required_level2_products
+from goes_service.download.auxiliary import CLOUD_PHASE_STREAM
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +40,13 @@ class Orchestrator:
             options["channels"] = processing.required_download_channels(
                 executions, self.c.provider.config.channels,
             )
+        level2 = required_level2_products(executions)
+        discovery_options = dict(options)
+        if level2:
+            level2_only = all(execution_stream(item) is not None for item in executions)
+            discovery_options.update(level2_products=level2, include_abi=not level2_only)
+            if native_provider:
+                options.update(level2_products=level2, level2_only=level2_only)
         if not skip_download:
             try:
                 if live_cycle:
@@ -55,7 +64,7 @@ class Orchestrator:
                     raise KeyboardInterrupt
             except Exception:
                 log.exception("Falló la consulta NOAA; se evaluarán los escaneos locales completos.")
-        scans = self.c.discovery_service.execute(persist=not dry_run, **options)
+        scans = self.c.discovery_service.execute(persist=not dry_run, **discovery_options)
         if at is None and not dry_run and native_provider:
             latest = max(
                 (scan.observed_at.replace(tzinfo=scan.observed_at.tzinfo or timezone.utc)
@@ -74,10 +83,18 @@ class Orchestrator:
                 scan for scan in scans
                 if scan.observed_at is not None and abs(scan.observed_at - at) <= timedelta(minutes=10)
             ]
-            selected = min(eligible, key=lambda scan: (abs(scan.observed_at - at), scan.observed_at), default=None)
-            scans = [selected] if selected is not None else []
-            if selected is not None:
-                log.info("Observación solicitada: %s | seleccionada: %s", at.isoformat(), selected.observed_at.isoformat())
+            # Elegir el más cercano de cada flujo; NO asociar ACTP con la hora L1b.
+            groups = {}
+            for scan in eligible:
+                stream = CLOUD_PHASE_STREAM if scan.product == CLOUD_PHASE_STREAM else None
+                groups.setdefault(stream, []).append(scan)
+            scans = [
+                min(group, key=lambda scan: (abs(scan.observed_at - at), scan.observed_at))
+                for group in groups.values()
+            ]
+            for selected in scans:
+                log.info("Observación solicitada: %s | %s seleccionada: %s",
+                         at.isoformat(), selected.product, selected.observed_at.isoformat())
         if dry_run:
             results = self.c.processing_service.preview(scans, domain=domain, executions=executions)
         else:

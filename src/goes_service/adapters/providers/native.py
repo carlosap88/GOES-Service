@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from goes_service.download import Downloader
-from goes_service.download.auxiliary import clean_level2, sync_level2
+from goes_service.download.auxiliary import LEVEL2_PRODUCTS, clean_level2, sync_level2
 from goes_service.download.config import DownloadConfig
 from goes_service.download.retention import NetcdfRetentionCleaner
 
@@ -29,6 +29,7 @@ class NativeDownloadProvider:
     def fetch(
         self, *, dry_run: bool = False, at: datetime | None = None, latest_only: bool = False,
         channels: tuple[int, ...] | None = None,
+        level2_products: tuple[str, ...] = (), level2_only: bool = False,
     ) -> int:
         if dry_run:
             self.logger.info("Dry-run: descarga NOAA omitida.")
@@ -49,16 +50,22 @@ class NativeDownloadProvider:
             config=download_config,
             logger=self.logger,
         )
-        exit_code = downloader.run() if at is None else downloader.run(at=at)
+        # Los productos Level 2 tienen su propio tiempo de observación y no
+        # dependen de un marcador READY ni de canales ABI L1b completos.
+        exit_code = 0 if level2_only else (
+            downloader.run() if at is None else downloader.run(at=at)
+        )
 
         if exit_code == 130:
             self.logger.warning("Descarga NOAA cancelada; se omiten Level 2 y la retención.")
             return 130
 
-        if self.level2_enabled:
+        if self.level2_enabled or level2_products:
+            streams = LEVEL2_PRODUCTS if self.level2_enabled else level2_products
+            # Una solicitud activa de L2 se adquiere aun con descarga de fondo desactivada.
             level2_code = sync_level2(
                 downloader.s3, self.config, at or datetime.now(timezone.utc),
-                self.logger, historical=at is not None,
+                self.logger, historical=at is not None, products=streams,
             )
             exit_code = exit_code or level2_code
 

@@ -61,3 +61,7 @@ En Windows, el Programador de tareas puede ejecutar el `goes-service.exe` del en
 ## Comandos
 
 `goes-service` ofrece `version`, `config-check`, `doctor`, `products`, `status`, `discover`, `process`, `run`, `clean`, `health`, `publish` y `recover`. Coloque `--config RUTA` antes del subcomando. Consulte [operación](docs/OPERATIONS.md) para recuperación, publicación y alertas de vigencia.
+
+## Fase del tope nuboso NOAA (ACTP)
+
+El producto `GOES_CLOUD_TOP_PHASE` utiliza directamente `ABI-L2-ACTPF` de GOES-19, con procesamiento independiente de las bandas ABI L1b, leyenda categórica, política DQF y WebP sin pérdida. Se activa desde AppSheet. Consulte [la guía de implementación científica y operativa](docs/CLOUD_TOP_PHASE.md).

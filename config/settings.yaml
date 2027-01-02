@@ -107,6 +107,15 @@ workflow:
 # =============================================================================
 
 products:
+  # ACTP solicita ABI-L2-ACTPF automáticamente cuando se activa en AppSheet.
+  cloud_top_phase:
+    enabled: true
+    plugin: cloud_top_phase
+    resolution: 2.0
+    show_boundaries: true
+    boundary_level: automatic
+    boundary_country: peru
+
   # ---------------------------------------------------------------------------
   # Manifiesto técnico del escaneo
   # ---------------------------------------------------------------------------

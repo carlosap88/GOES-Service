@@ -11,6 +11,7 @@ from typing import Any
 from goes_service.core.time import utcnow
 from goes_service.domain.exceptions import RecoverableProductError
 from goes_service.domain.models import ProductResult, RunStatus, Scan, ScanStatus
+from goes_service.download.auxiliary import CLOUD_PHASE_STREAM
 from goes_service.infrastructure.repositories import RunRepository, ScanRepository
 from goes_service.monitoring.freshness import image_freshness, log_freshness
 from goes_service.products.common.output_paths import is_latest_image
@@ -31,6 +32,7 @@ _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
     "GOES_MANIFEST": {"product_name": "manifest", "plugin_name": "manifest"},
     "GOES_RGB_DIA_NOCHE_DIRMA": {"product_name": "rgb_day_night", "plugin_name": "rgb_day_night"},
     "GOES_GEOCOLOR_CIRA": {"product_name": "geocolor_cira", "plugin_name": "geocolor_cira"},
+    "GOES_CLOUD_TOP_PHASE": {"product_name": "cloud_top_phase", "plugin_name": "cloud_top_phase"},
     "GOES_TRUECOLOR": {"product_name": "truecolor", "plugin_name": "truecolor"},
     "GOES_SIMPLE_WATER_VAPOR": {
         "product_name": "simple_water_vapor",
@@ -44,14 +46,41 @@ _PRODUCT_ALIASES: dict[str, dict[str, str]] = {
 }
 
 
+def execution_stream(execution: dict[str, Any]) -> str | None:
+    """None representa las entradas ABI existentes; ACTP tiene su propia cola."""
+    return CLOUD_PHASE_STREAM if execution.get("plugin_name") == "cloud_top_phase" else None
+
+
+def required_level2_products(executions) -> tuple[str, ...]:
+    return tuple(sorted({stream for item in executions if (stream := execution_stream(item)) is not None}))
+
+
+def _stream_groups(executions):
+    groups: dict[str | None, list] = {}
+    for item in executions:
+        groups.setdefault(execution_stream(item), []).append(item)
+    return groups
+
+
+def _scan_stream(scan: Scan) -> str | None:
+    return CLOUD_PHASE_STREAM if scan.product == CLOUD_PHASE_STREAM else None
+
+
 class DiscoveryService:
     def __init__(self, discovery, repo: ScanRepository, markers: MarkerStore) -> None:
         self.discovery = discovery
         self.repo = repo
         self.markers = markers
 
-    def execute(self, *, persist: bool = True, channels=None) -> list[Scan]:
-        scans = list(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
+    def execute(
+        self, *, persist: bool = True, channels=None,
+        level2_products: tuple[str, ...] = (), include_abi: bool = True,
+    ) -> list[Scan]:
+        scans = []
+        if include_abi:
+            scans.extend(self.discovery.discover() if channels is None else self.discovery.discover(channels=channels))
+        if level2_products:
+            scans.extend(self.discovery.discover_level2(level2_products))
         if persist:
             for scan in scans:
                 state = self.repo.upsert(scan).upper()
@@ -81,7 +110,7 @@ class ProcessingService:
         self.registry = registry
         self.products = {
             name: {"enabled": True}
-            for name in ("geocolor_cira", "rgb_day_night", *RGB_RECIPES)
+            for name in ("geocolor_cira", "rgb_day_night", "cloud_top_phase", *RGB_RECIPES)
         }
         self.products.update(products)
         self.markers = markers
@@ -200,7 +229,7 @@ class ProcessingService:
                 continue
             if (
                 str(request_domain.get("projection", "")).strip().upper() == "ABI"
-                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira"}
+                and plugin_name not in {"single_channel", "band09_alt", "manifest", "bands", "geocolor_cira", "cloud_top_phase"}
             ):
                 log.warning(
                     "Solicitud %s, producto %s y dominio %s omitidos: "
@@ -253,8 +282,8 @@ class ProcessingService:
         for item in executions:
             plugin = item["plugin_name"]
             config = self.products[item["product_name"]] | item["overrides"]
-            if plugin == "geocolor_cira":
-                continue  # Uses CIRA tiles and only needs the NOAA scan timestamp.
+            if plugin == "geocolor_cira" or execution_stream(item) is not None:
+                continue  # CIRA usa teselas; ACTP tiene datos y tiempos propios.
             if plugin == "single_channel":
                 required = (config["channel"],)
             elif plugin == "band09_alt":
@@ -453,8 +482,14 @@ class ProcessingService:
         results: list[ProductResult] = []
         if executions is None:
             executions = self._executions(domain)
-        for scan in scans[:limit]:
-            for execution in executions:
+        grouped = _stream_groups(executions)
+        counts: dict[str | None, int] = {}
+        for scan in scans:
+            stream = _scan_stream(scan)
+            if stream not in grouped or counts.get(stream, 0) >= limit:
+                continue
+            counts[stream] = counts.get(stream, 0) + 1
+            for execution in grouped[stream]:
                 run_name = execution["run_name"]
                 if not self.run_repo.is_pending(scan.scan_id, run_name, self.max_attempts):
                     continue
@@ -507,15 +542,20 @@ class ProcessingService:
             reopened = self.run_repo.requeue_missing_outputs(available_scan_ids, run_names)
             if reopened:
                 log.info("Se regenerarán %d productos con salidas faltantes o vacías.", reopened)
-        rows = self.scan_repo.pending_for_products(
-            run_names,
-            max_attempts=self.max_attempts,
-            limit=limit,
-            available_scan_ids=available_scan_ids,
-            newest_first=newest_first,
-        )
+        # Cada flujo recibe su propio límite de escaneos pendientes. Un ACTP
+        # retrasado no bloquea el L1b, ni el L1b más reciente oculta un ACTP listo.
+        planned = []
+        for stream, group in _stream_groups(executions).items():
+            group_names = [item["run_name"] for item in group]
+            rows = self.scan_repo.pending_for_products(
+                group_names, max_attempts=self.max_attempts, limit=limit,
+                available_scan_ids=available_scan_ids, newest_first=newest_first,
+                input_product=stream,
+                exclude_input_products=(CLOUD_PHASE_STREAM,) if stream is None else (),
+            )
+            planned.extend((row, group, group_names) for row in rows)
 
-        for row in rows:
+        for row, group, group_names in planned:
             scan = self.scan_repo.scan_from_row(row)
             missing = self._missing_input(scan)
             if missing is not None:
@@ -525,7 +565,7 @@ class ProcessingService:
             self.markers.set(scan.scan_id, "PROCESSING")
             failed = False
 
-            for execution in executions:
+            for execution in group:
                 request = execution["request"]
                 external_id = execution["external_id"]
                 product_name = execution["product_name"]
@@ -634,7 +674,7 @@ class ProcessingService:
 
             if missing is not None:
                 continue
-            if failed or self.run_repo.has_failed(scan.scan_id, run_names):
+            if failed or self.run_repo.has_failed(scan.scan_id, group_names):
                 self.scan_repo.set_status(
                     scan.scan_id,
                     ScanStatus.ERROR,

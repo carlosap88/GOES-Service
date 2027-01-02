@@ -6,6 +6,7 @@
 - `GOES_TRUECOLOR`, `GOES_RGB_DIA_NOCHE_DIRMA` y `GOES_SIMPLE_WATER_VAPOR`, calculados con datos ABI.
 - [Método RGB Día/Noche DIRMA](../../../docs/GEOCOLOR_DIRMA.md): aproximación local al GeoColor con respaldo monocanal y magenta S/D.
 - `GOES_GEOCOLOR_CIRA`, imagen oficial reproyectada desde las teselas de CIRA SLIDER.
+- `GOES_CLOUD_TOP_PHASE`: fase del tope nuboso NOAA, día y noche, desde ABI-L2-ACTPF; [guía ACTP](../../../docs/CLOUD_TOP_PHASE.md).
 - `GOES_BANDS` y `GOES_MANIFEST`, vistas rápidas y manifiesto técnico.
 
 ## RGB generados a partir de NetCDF ABI
@@ -36,7 +37,7 @@ Topes convectivos tropicales sigue la [receta GOES-ABI de CIRA/RAMSDIS](https://
 
 ## Entradas NOAA para GLM y ABI Level 2
 
-El proveedor NOAA nativo de GOES-19 consulta estas fuentes en cada ciclo. Descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos archivos es de hasta 24 horas si está habilitada la limpieza NetCDF. `provider.level2_enabled: false` desactiva la descarga adicional.
+El proveedor NOAA nativo de GOES-19 consulta estas fuentes en cada ciclo. Descarga los archivos disponibles en las últimas dos horas bajo `paths.input/G19/<producto>/<año>/<día juliano>/<hora UTC>/`. La retención operativa de estos archivos es de hasta 24 horas si está habilitada la limpieza NetCDF. `provider.level2_enabled: false` desactiva la descarga adicional en segundo plano, pero no la adquisición de ACTP solicitada por un producto activo.
 
 | Entrada NetCDF | Datos |
 | --- | --- |

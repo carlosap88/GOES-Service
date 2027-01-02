@@ -12,6 +12,8 @@ from .config import DownloadConfig
 from .models import Satellite
 from .utils import belongs_to_satellite, extract_scan_id, scan_id_to_datetime
 
+CLOUD_PHASE_STREAM = "ABI-L2-ACTPF"
+
 LEVEL2_PRODUCTS = (
     "GLM-L2-LCFA",
     "ABI-L2-RRQPEF",
@@ -21,7 +23,7 @@ LEVEL2_PRODUCTS = (
     "ABI-L2-ACHAF",
     "ABI-L2-ACHTF",
     "ABI-L2-CTPF",
-    "ABI-L2-ACTPF",
+    CLOUD_PHASE_STREAM,
     "ABI-L2-CODF",
     "ABI-L2-CPSF",
     "ABI-L2-SSTF",
@@ -100,15 +102,18 @@ def _sync_stream(
 def sync_level2(
     s3: NoaaS3Client, config: DownloadConfig, reference: datetime,
     logger: logging.Logger, *, historical: bool = False,
+    products: tuple[str, ...] = LEVEL2_PRODUCTS,
 ) -> int:
     """Fill each stream's rolling window without emitting ABI READY markers."""
-    start = reference - timedelta(hours=2)
-    end = reference
+    if not set(products).issubset(LEVEL2_PRODUCTS):
+        raise ValueError("Flujo NOAA Level 2 no soportado")
+    start = reference - (timedelta(minutes=10) if historical else timedelta(hours=2))
+    end = reference + timedelta(minutes=10) if historical else reference
     failed = False
     for satellite in config.satellites:
         if satellite.code != "G19":
             continue
-        for product in LEVEL2_PRODUCTS:
+        for product in products:
             root = config.input_dir.resolve() / satellite.code / product
             if root.resolve() != root:
                 logger.error("Ruta de adquisición NOAA L2 no válida: %s", root)

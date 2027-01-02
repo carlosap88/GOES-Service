@@ -272,12 +272,15 @@ class DropboxPublisher:
                 raise ValueError(f"Archivo de publicación vacío: {source.name}")
             if is_image and self.image_format == "webp":
                 png_bytes = os.fstat(stream.fileno()).st_size
-                with self._encode_webp(stream, lossless=self.webp_lossless) as webp:
+                # ACTP es categórico: preservar la paleta científica sin cambiar
+                # la configuración de compresión de los demás productos.
+                lossless = self.webp_lossless or base_product.upper() == "GOES_CLOUD_TOP_PHASE"
+                with self._encode_webp(stream, lossless=lossless) as webp:
                     webp_bytes = webp.getbuffer().nbytes
                     changed = self._publish_stream(webp, key)
                 if changed:
                     log.info("Dropbox GOES | WebP %s | PNG=%d B | WebP=%d B | ahorro=%.1f%% | %s",
-                             "sin pérdida" if self.webp_lossless else "con pérdida",
+                             "sin pérdida" if lossless else "con pérdida",
                              png_bytes, webp_bytes, 100 * (1 - webp_bytes / png_bytes), key)
             else:
                 changed = self._publish_stream(stream, key)
