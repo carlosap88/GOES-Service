@@ -17,7 +17,7 @@ from goes_service.products.common.boundaries import apply_boundaries
 from goes_service.products.common.header import add_product_header
 from goes_service.products.common.labels import apply_native_labels
 from goes_service.products.common.output_paths import latest_filename, product_directory
-from goes_service.products.common.remap import read_projection, remap_variable
+from goes_service.products.common.remap import read_projection, remap_variable, scalar_quality_name
 from goes_service.products.truecolor.product import _atomic_save, _domain, _domain_id
 from .derived import read_fls, read_fed, read_lwp
 
@@ -50,8 +50,9 @@ def read_scalar(source, name, domain, resolution):
         return read_fed(source, domain, resolution)
     variable, unit, *_ = CONFIG[name]
     with Dataset(source, "r") as dataset:
-        if variable not in dataset.variables or "DQF" not in dataset.variables:
-            raise ValueError(f"{name}: faltan {variable} o DQF")
+        quality_name = scalar_quality_name(dataset, variable)
+        if variable not in dataset.variables or quality_name not in dataset.variables:
+            raise ValueError(f"{name}: faltan {variable} o {quality_name}")
         data = dataset.variables[variable]
         if data.dimensions != ("y", "x"):
             raise ValueError(f"{name}: grilla ABI y/x inesperada")
@@ -59,7 +60,7 @@ def read_scalar(source, name, domain, resolution):
             raise ValueError(f"{name}: unidades inesperadas {getattr(data, 'units', None)!r}")
         if str(getattr(dataset, "platform_ID", "")).upper() not in {"G19", "GOES-19", "GOES19"}:
             raise ValueError(f"{name}: plataforma incorrecta o ausente")
-        quality = dataset.variables["DQF"]
+        quality = dataset.variables[quality_name]
         if quality.dimensions != data.dimensions or quality.shape != data.shape:
             raise ValueError(f"{name}: DQF incompatible")
         # Reject an unfamiliar schema rather than assuming zero has the same meaning.

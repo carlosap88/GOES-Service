@@ -6,7 +6,7 @@ from netCDF4 import Dataset
 from scipy.spatial import cKDTree
 
 from goes_service.download.auxiliary import FED_STREAM, FLS_STREAM, LWP_INPUTS, level2_identity
-from goes_service.products.common.remap import geographic_pixel_centers, remap_variable
+from goes_service.products.common.remap import dcomp_day_good_code, geographic_pixel_centers, remap_variable
 from .cloud_top_phase import read_cloud_phase
 
 
@@ -169,8 +169,9 @@ def read_lwp(paths, domain, resolution, observed):
             var, dqf = ds.variables.get(name), ds.variables.get("DQF")
             if (var is None or str(getattr(var, "units", "")).strip().lower() not in units
                     or dqf is None or var.dimensions != ("y", "x")
-                    or dqf.shape != var.shape or not good_quality_zero(dqf)):
+                    or dqf.shape != var.shape or dqf.dimensions != var.dimensions):
                 raise ValueError(f"LWP: esquema, unidades o DQF {name} no verificados")
+            dcomp_day_good_code(dqf)
     with Dataset(paths[2]) as ds:
         platform_g19(ds, paths[2], LWP_INPUTS[2])
     cod = remap_variable(paths[0], "COD", domain, resolution, None)

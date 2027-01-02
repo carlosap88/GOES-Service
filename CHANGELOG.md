@@ -2,6 +2,8 @@
 
 ## 2.1.0 — correcciones críticas de auditoría
 
+- Validar los 60 identificadores del catálogo con NOAA GOES-19 y CIRA SLIDER: 55 PNG reales, 5 pendientes; corregir DQF_Overall/DQF_Retrieval de TPW y el esquema de bits diurnos COD/CPS de LWP. Ver [matriz de validación](docs/CATALOG_VALIDATION_2027-01-02.md).
+
 - Integrar FLS IFR NOAA, DMW C14 NOAA, estimación diurna LWP (DCOMP) y FED con CSPP Geo v1.1; conservar encabezado, logo, cartografía y publicación DIRMA, con validación sintética y límites operativos documentados. Ver [fase 2](docs/CATALOG_EXPANSION_PHASE2.md).
 
 - Ampliar el catálogo con 17 visualizaciones CIRA SLIDER y dos flujos NOAA Level 2 independientes (ACHA, TPW). Control de tiempos, calidad, retención y WebP sin pérdida. Ver [alcance y validación](docs/CATALOG_EXPANSION.md).

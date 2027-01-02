@@ -139,9 +139,17 @@ def test_lwp_temporal_matching_flags_and_equation(tmp_path, monkeypatch):
             var = ds.createVariable(name, "f4", ("y", "x"))
             var.units = units
             var[:] = value
-            ds["DQF"].flag_values = [0, 1]
-            ds["DQF"].flag_meanings = "good_quality bad_quality"
-            ds["DQF"][0, 0] = 1
+            # Reproduce the operational GOES-19 COD/CPS bit-field, not enum DQF=0.
+            from goes_service.products.common.remap import (
+                _DCOMP_MASKS, _DCOMP_VALUES, _DCOMP_MEANINGS,
+            )
+            ds["DQF"].flag_values = _DCOMP_VALUES.astype(np.uint16)
+            ds["DQF"].flag_masks = _DCOMP_MASKS.astype(np.uint16)
+            ds["DQF"].flag_meanings = " ".join(_DCOMP_MEANINGS)
+            ds["DQF"][:] = 2
+            ds["DQF"][0, 0] = 6
+            ds["DQF"][1, 1] = 1
+            ds["DQF"][2, 1] = 0
     with Dataset(paths[2], "a") as ds:
         ds["Phase"][0, 1] = 4
     discover = ReadyScanDiscovery(tmp_path / "ready", tmp_path)
@@ -222,3 +230,25 @@ def test_dmw_hourly_freshness_does_not_relax_abi(settings):
     assert not service._is_fresh_observation(now - timedelta(minutes=91), "goes_dmw@peru")
     service.products["dmw"]["max_image_age_minutes"] = 45
     assert not service._is_fresh_observation(now - timedelta(minutes=50), "goes_dmw@peru")
+
+@pytest.mark.parametrize("name", ["COD", "CPS"])
+def test_dcomp_operational_day_bits_only(tmp_path, name):
+    from goes_service.products.common.remap import (
+        _DCOMP_MASKS, _DCOMP_VALUES, _DCOMP_MEANINGS, remap_variable,
+    )
+    path = make_actp(tmp_path / "dcomp.nc", quality=False)
+    with Dataset(path, "a") as ds:
+        ds.createVariable(name, "f4", ("y", "x"))[:] = 20
+        dqf = ds.createVariable("DQF", "u2", ("y", "x"), fill_value=65535)
+        dqf.flag_masks = _DCOMP_MASKS.astype(np.uint16)
+        dqf.flag_values = _DCOMP_VALUES.astype(np.uint16)
+        dqf.flag_meanings = " ".join(_DCOMP_MEANINGS)
+        dqf[:] = 2
+        dqf[0, :] = [2, 1, 0, 6, 130, 514, 1026, 65535]
+    data = remap_variable(path, name, None, None, None)
+    assert data[0, 0] == 20
+    assert np.isnan(data[0, 1:]).all()
+    with Dataset(path, "a") as ds:
+        ds["DQF"].flag_meanings = "unrecognized"
+    with pytest.raises(ValueError, match="esquema de bits"):
+        remap_variable(path, name, None, None, None)

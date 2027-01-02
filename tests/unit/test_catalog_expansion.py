@@ -163,3 +163,32 @@ def test_scalar_actual_variables_quality_units_and_render(tmp_path, name, variab
         ds[variable].units = "unknown"
     with pytest.raises(ValueError, match="unidades"):
         read_scalar(path, name, None, None)
+
+
+def test_tpw_operational_overall_and_retrieval_quality(tmp_path):
+    path = make_actp(tmp_path / "tpw.nc", quality=False)
+    with Dataset(path, "a") as ds:
+        var = ds.createVariable("TPW", "f4", ("y", "x"))
+        var.units = "mm"
+        var[:] = 40
+        q = ds.createVariable("DQF_Overall", "u1", ("y", "x"), fill_value=255)
+        q.flag_values = [0, 1, 2]
+        q.flag_meanings = "good_quality_qf invalid_qf degraded_qf"
+        q[:] = 0
+        q[0, 1] = 1
+        q[0, 2] = 255
+        r = ds.createVariable("DQF_Retrieval", "u1", ("y", "x"), fill_value=255)
+        r.flag_values = [0, 1]
+        r.flag_meanings = "good_retrieval_qf nonconvergent_retrieval_qf"
+        r[:] = 0
+        r[0, 3] = 1
+        # The operational overall flag must take precedence over a legacy DQF.
+        ds.createVariable("DQF", "u1", ("y", "x"))[:] = 1
+    data = read_scalar(path, "tpw", None, None)
+    assert data[0, 0] == 40
+    assert np.isnan(data[0, 1:4]).all()
+    assert data[0, 4] == 40
+    with Dataset(path, "a") as ds:
+        ds["DQF_Retrieval"].flag_meanings = "bad_schema invalid"
+    with pytest.raises(ValueError, match="DQF_Retrieval"):
+        read_scalar(path, "tpw", None, None)

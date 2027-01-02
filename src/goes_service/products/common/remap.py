@@ -98,6 +98,38 @@ def _read_scalar(dataset: Dataset, variable_name: str, file_path: Path) -> float
     return value
 
 
+# ABI DCOMP COD/CPS: paired CF bit masks, observed in GOES-19 operational
+# files. Day = bit 0 clear, not night = bit 1 set, all degradation bits clear.
+_DCOMP_MASKS = np.repeat(2 ** np.arange(10), 2)
+_DCOMP_VALUES = np.column_stack((np.zeros(10, dtype=int), 2 ** np.arange(10))).ravel()
+_DCOMP_MEANINGS = (
+    "day_algorithm_pixel_qf not_day_algorithm_pixel_qf "
+    "night_algorithm_pixel_qf not_night_algorithm_pixel_qf "
+    "good_quality_qf degraded_quality_qf "
+    "not_degraded_quality_due_to_not_snow_or_sea_ice_qf degraded_quality_due_to_snow_or_sea_ice_qf "
+    "not_degraded_quality_due_to_not_twilight_qf degraded_quality_due_to_twilight_qf "
+    "not_degraded_quality_due_to_convergence_qf degraded_quality_due_to_nonconvergence_qf "
+    "not_degraded_quality_due_to_not_glint_qf degraded_quality_due_to_glint_qf "
+    "not_degraded_quality_due_to_cloud_phase_water_qf degraded_quality_due_to_cloud_phase_ice_qf "
+    "not_degraded_quality_due_to_not_thick_cloud_qf degraded_quality_due_to_thick_cloud_qf "
+    "not_degraded_quality_due_to_not_thin_cloud_qf degraded_quality_due_to_thin_cloud_qf"
+).split()
+
+
+def dcomp_day_good_code(quality):
+    """Reject unrecognized bit layouts rather than silently reinterpreting DQF."""
+    if (not np.array_equal(getattr(quality, "flag_masks", []), _DCOMP_MASKS)
+            or not np.array_equal(getattr(quality, "flag_values", []), _DCOMP_VALUES)
+            or str(getattr(quality, "flag_meanings", "")).split() != _DCOMP_MEANINGS):
+        raise ValueError("DCOMP: esquema de bits DQF no reconocido")
+    return 2
+
+
+def scalar_quality_name(dataset, name):
+    """TPW operational files use DQF_Overall; legacy enumerated DQF is supported."""
+    return "DQF_Overall" if name == "TPW" and "DQF_Overall" in dataset.variables else "DQF"
+
+
 def _read_data(dataset: Dataset, name: str, key):
     """NetCDF4 decodifica scale_factor/add_offset y máscaras exactamente una vez."""
     data = np.ma.asarray(dataset.variables[name][key], dtype=np.float32).filled(np.nan)
@@ -126,15 +158,29 @@ def _read_data(dataset: Dataset, name: str, key):
         # DQF fuera de sus seis bits definidos no es interpretable.
         invalid |= ~np.isin(flags.data, np.arange(64))
         data[invalid] = np.nan
-    # DQF=0: píxel de buena calidad. No calibrar ni visualizar píxeles rechazados.
-    if name in {"HT", "TPW", "COD", "CPS"} and "DQF" not in dataset.variables:
-        raise ValueError(f"{name} sin DQF de calidad global")
-    if name in {"Rad", "CMI", "HT", "TPW", "COD", "CPS"} and "DQF" in dataset.variables:
-        quality = dataset.variables["DQF"]
+    # ABI radiance/CMI, ACHA and TPW use enumerated overall quality.
+    # DCOMP COD/CPS instead require the verified daylight bit combination.
+    qname = scalar_quality_name(dataset, name)
+    if name in {"HT", "TPW", "COD", "CPS"} and qname not in dataset.variables:
+        raise ValueError(f"{name} sin {qname} de calidad global")
+    if name in {"Rad", "CMI", "HT", "TPW", "COD", "CPS"} and qname in dataset.variables:
+        quality = dataset.variables[qname]
         if quality.shape != dataset.variables[name].shape or quality.dimensions != dataset.variables[name].dimensions:
-            raise ValueError("DQF no coincide con la dimensión de la variable ABI")
+            raise ValueError(f"{qname} no coincide con la dimensión de la variable ABI")
+        good = dcomp_day_good_code(quality) if name in {"COD", "CPS"} else 0
         flags = np.ma.asarray(quality[key])
-        data[np.ma.getmaskarray(flags) | (flags.data != 0)] = np.nan
+        data[np.ma.getmaskarray(flags) | (flags.data != good)] = np.nan
+        if name == "TPW" and "DQF_Retrieval" in dataset.variables:
+            retrieval = dataset.variables["DQF_Retrieval"]
+            values = np.atleast_1d(getattr(retrieval, "flag_values", []))
+            meanings = str(getattr(retrieval, "flag_meanings", "")).split()
+            if (retrieval.shape != quality.shape or retrieval.dimensions != quality.dimensions
+                    or len(values) != len(meanings)
+                    or not any(value == 0 and label == "good_retrieval_qf"
+                               for value, label in zip(values, meanings, strict=True))):
+                raise ValueError("TPW: DQF_Retrieval incompatible")
+            flags = np.ma.asarray(retrieval[key])
+            data[np.ma.getmaskarray(flags) | (flags.data != 0)] = np.nan
     return data
 
 
