@@ -66,3 +66,7 @@ La validación en producción requiere comparar escenas reales de GOES-19 con re
 ## Ampliación del catálogo
 
 Consulte [CATALOG_EXPANSION](../../../docs/CATALOG_EXPANSION.md) para los 17 productos CIRA y los flujos ACHA/TPW, sus fuentes y sus límites.
+
+### Cloud Top Height: escala DIRMA
+
+ACHA HT (altura geopotencial en metros), convertida a pies. Etiquetas FL equivalentes, no altitud de presión. Paletas Greens (FL010–100), Oranges (FL110–250), Blues (FL260–600). 51 límites superiores de clase: cada 10 hasta 410, cada 20 desde 430 hasta 590 y 600. Valores superiores saturados en FL600+. Leyenda vertical; gris para datos inválidos. DQF original conservado. Los intervalos gráficos son equidistantes para legibilidad. Requiere las dependencias existentes, sin paquetes nuevos.
