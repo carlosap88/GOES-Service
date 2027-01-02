@@ -36,7 +36,7 @@ CONFIG = {
     "fog_low_stratus": ("IFR_Fog_Prob", "%", "NIEBLA Y ESTRATOS BAJOS | PROB. IFR NOAA",
                        "viridis", 1, "%", 100),
     "glm_fed": ("flash_extent_density", "count", "DENSIDAD DE EXTENSION DE DESTELLOS | FED 1 MIN CSPP",
-                "inferno", 1, "destellos/pixel/min", 40),
+                "inferno", 1, "destellos/pixel/min", 64),
     "cloud_lwp": ("LWP", "g/m2", "AGUA LIQUIDA DE NUBE | LWP EST. DIRMA (DIURNO)",
                   "turbo", 1, "g/m²", 1000),
 }

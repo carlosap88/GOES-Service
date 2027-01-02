@@ -32,7 +32,7 @@ El manual describe banderas que codifican rangos de probabilidad (no
 excluir automáticamente los valores bajos). No se han decodificado los
 campos tridimensionales Fog_Qf/Fog_Qpi ni validado su esquema GOES-19
 operativo. No asumir cobertura/pericia IFR en aeródromos peruanos por
-la mera existencia de un archivo Full Disk. Validar con METAR de
+la mera existencia de un archivo Full Disk. El entrenamiento CIRA/VISIT documenta la validación con techo y visibilidad sobre CONUS y la dependencia de los predictores de satélite y modelo. Validar con METAR de
 DIRMA/CORPAC y la topografía de cada sector; la imagen es una ayuda,
 no determina mínimos de operación, techo ni visibilidad observada.
 
@@ -88,8 +88,8 @@ implementa un sustituto simplificado de la reconstrucción de huellas.
 El producto usa la variable flash_extent_density de un archivo
 CG_GLM-L2-GLMF-M3_G19_s..._e..._c...nc de un minuto completo. No mezcla
 minutos ni confunde una máscara de relleno con ausencia de destellos.
-La intensidad se representa con inferno, de 0 a 40+ destellos/píxel/min,
-en la grilla original o por vecino más cercano en la de salida.
+La intensidad se representa con inferno, de 0 a 64+ destellos/píxel/min (rango regional inspirado en la guía CIRA/NOAA/NASA para convección de baja tasa; no umbral de severidad),
+en la grilla original o por vecino más cercano en la de salida. Considerar el error de posición por paralaje, especialmente en Sudamérica, y contrastar con redes terrestres disponibles.
 
 Para automatizarlo, instalar el software oficial y seguir la guía de CSPP
 incluyendo su entorno de ejecución. CIMSS soporta Rocky 8/9 o equivalente;
@@ -148,3 +148,5 @@ La instalación y ejecución real de CSPP todavía deben verificarse.
 7. CIMSS/SSEC, [CSPP Geo Gridded GLM v1.1, GOES-19](https://cimss.ssec.wisc.edu/csppgeo/gridded-glm_v1.1.html).
 8. CIMSS, [uso de CSPP con tres archivos por minuto](https://cimss.ssec.wisc.edu/satellite-blog/archives/50958).
 9. SSEC, [Geo2Grid GLM L2 Reader](https://www.ssec.wisc.edu/software/geo2grid/readers/glm_l2.html), identificación de flash_extent_density.
+10. CIRA/RAMMB, [Geostationary Lightning Mapper: Regional Applications Quick Guide (NOAA/NASA)](https://ramsdis.cira.colostate.edu/rammb/training/visit/quick_guides/GLM_Regional_Applications_Quick_Guide_V3.pdf), rangos de la escala FED e interpretación operativa.
+11. CIRA/VISIT, [Forecaster Training for GOES-R Fog/Low Stratus Products](https://rammb.cira.colostate.edu/training/visit/training_sessions/forecaster_training_for_the_goes-r_fog_low_stratus_products/forecaster_training_for_the_goes-r_fog_low_stratus_products_talking_points.pdf), predictores, limitaciones y evaluación con observaciones de superficie.
